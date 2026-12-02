@@ -171,18 +171,12 @@ class Watermarks(unittest.TestCase):
            ",_result,0,2026-10-20T21:33:18Z,cloudflare\r\n"
            ",_result,1,2026-10-21T18:36:59Z,beacon\r\n"
            "\r\n"
-           "#group,false,false,false,true\r\n"
-           "#datatype,string,long,dateTime:RFC3339,string\r\n"
-           "#default,_result,,,\r\n"
-           ",result,table,_time,zone\r\n"
-           ",_result,2,2026-10-20T21:00:00Z,cynexia.com\r\n"
-           ",_result,3,2026-10-20T17:00:00Z,making-tracks.app\r\n"
-           "\r\n"
            "#group,false,false,false,true,true\r\n"
            "#datatype,string,long,dateTime:RFC3339,string,string\r\n"
            "#default,_result,,,,\r\n"
            ",result,table,_time,source,zone\r\n"
-           ",_result,4,2026-10-20T21:36:59Z,cloudflare,cynexia.com\r\n")
+           ",_result,2,2026-10-20T21:36:59Z,cloudflare,cynexia.com\r\n"
+           ",_result,3,2026-10-20T17:00:00Z,cloudflare,making-tracks.app\r\n")
 
     def setUp(self):
         self.real_post = cf.http_post
@@ -195,13 +189,25 @@ class Watermarks(unittest.TestCase):
         return cf.influx_watermarks(
             {"url": "u", "org": "o", "bucket": "b", "token": "t"})
 
+    def test_query_reads_latest_commit_markers_without_traffic_scan(self):
+        def post(url, body, headers, timeout=None):
+            self.assertIn(
+                '|> filter(fn: (r) => r._measurement == "ingest_status" '
+                'and r._field == "count") |> last()',
+                " ".join(body.decode().split()))
+            return 200, self.CSV
+
+        cf.http_post = post
+        cf.influx_watermarks(
+            {"url": "u", "org": "o", "bucket": "b", "token": "t"})
+
     def test_one_watermark_per_zone_and_source_pair(self):
         got = self.query(200, self.CSV)
         self.assertEqual(got, {
             ("", "cloudflare"): datetime(2026, 10, 20, 21, 33, 18, tzinfo=UTC),
             ("", "beacon"): datetime(2026, 10, 21, 18, 36, 59, tzinfo=UTC),
-            ("cynexia.com", ""): datetime(2026, 10, 20, 21, 0, tzinfo=UTC),
-            ("making-tracks.app", ""): datetime(2026, 10, 20, 17, 0, tzinfo=UTC),
+            ("making-tracks.app", "cloudflare"):
+                datetime(2026, 10, 20, 17, 0, tzinfo=UTC),
             ("cynexia.com", "cloudflare"):
                 datetime(2026, 10, 20, 21, 36, 59, tzinfo=UTC),
         })
@@ -567,13 +573,8 @@ class Points(unittest.TestCase):
         self.assertEqual(list(cf.points(acc)), list(cf.points(acc)))
 
     def test_lines_are_ordered_oldest_first(self):
-        # THE PARTIAL-COMMIT RULE. influx_write() batches, so a later batch can
-        # fail with earlier ones already stored. The watermark is max(_time)
-        # over what is stored and the next run rewinds only OVERLAP_HOURS
-        # behind it, so a surviving prefix must never contain a point from
-        # later in the chunk than a point that was NOT written. Ordering by
-        # timestamp is what guarantees that; ordering by the tag tuple (zone
-        # first, as this once did) does not, and loses those hours silently.
+        # Keep partial batches chronological; the final commit marker controls
+        # whether the next run replays the chunk.
         acc = {}
         cf.aggregate(
             [row(dt="2026-08-20T12:00:00Z", host="zzz.example"),
@@ -590,8 +591,7 @@ class Points(unittest.TestCase):
         # The specific regression: two zones over the same window. Sorted on
         # the tag tuple, every point of zone `a` (including the newest hour)
         # sorts ahead of every point of zone `b`, so a first batch that
-        # committed only zone `a` would carry the chunk's END timestamp while
-        # zone `b`'s earliest hours were never written.
+        # committed only zone `a` would not be a chronological prefix.
         acc = {}
         cf.aggregate([row(dt="2026-08-20T10:00:00Z"),
                       row(dt="2026-08-20T12:00:00Z")], "a", set(), acc)

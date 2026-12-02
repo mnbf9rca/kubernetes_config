@@ -221,7 +221,7 @@ Token extraction uses `--json | jq -r .token`, not `--hide-headers` plus awk col
 Three choices the target makes, which its comment no longer has room for:
 
 - **Retention is `-r 0`, infinite.** These buckets exist to outlive the source they copy from — Cloudflare's 31-day edge analytics window is the sharpest case — so expiring the copy would defeat the pipeline.
-- **The ingest token reads as well as writes.** Each polling job's resume point is `max(_time)` read back out of its own bucket, not a stored cursor, so it reads before it writes. The Apple ingester is the exception and no flow re-mints it. The `withings_flags` token also reads and writes its queue, shared only by MCP and ingest.
+- **The ingest token reads as well as writes.** Each polling job reads its progress from its own bucket before writing: Cloudflare uses commit markers and Withings uses measurement timestamps. The Apple ingester is the exception and no flow re-mints it. The `withings_flags` token also reads and writes its queue, shared only by MCP and ingest.
 - **The shared read token is not touched.** It reads every bucket in the organization, present and future, so a new bucket is visible to Grafana Cloud and the MCP connector with no re-mint.
 
 **A new bucket is three edits, not one.** Create it with the target, add its name to the explicit `for B in ...` list in `homelab/health/scripts/influx-export-lp.sh`, and raise `LP_EXPECTED` in `homelab/health/scripts/influx-backup.sh`. A bucket missing from the export list is silently never exported; a bucket in that list that does not exist fails the nightly job by name, so create it **before** the apply that adds it; and a stale `LP_EXPECTED` shows up as a visibly wrong `buckets=n/m` in the `health-influx-backup` heartbeat and nothing worse. Nothing mechanical enforces this rule — the target's last line prints it at the moment it applies.
@@ -415,11 +415,16 @@ Standard library only, so there is no `pip install` at run time and the job depe
 
 ### The resume rule
 
-The watermark is `max(_time)` **per stream** over the `cloudflare` bucket, read back from InfluxDB on every run: for a zone, every `count` point carrying that zone's tag (`http_requests` and `ingest_status` alike); for the beacon, every `count` point carrying `source=beacon` (`page_loads` and its own `ingest_status` marker).
-There is no state file, no PVC and no ConfigMap cursor, because all three can disagree with what was stored — after a restore, after a manual delete, after a partial write.
-The data is its own watermark and cannot drift from itself.
-A stream with no points at all is new and is seeded from Cloudflare's retention floor, so a zone added to the account gets the history Cloudflare still holds, and the beacon's first run started 184 days back.
-A stream that has points resumes from its own newest point and nothing else.
+The watermark is the newest `ingest_status` commit marker **per stream**, read from the `cloudflare` bucket on every run.
+Edge markers carry `source=cloudflare,zone=<zone>`; the beacon marker carries `source=beacon`.
+The query filters to that measurement and its `count` field, then applies `last()` on the native series before selecting the output columns.
+It reads no traffic or beacon data points, and the storage selector returns one row per marker series instead of merging the bucket's history in memory.
+The range still starts in 1970 so an old marker remains visible for retention-gap reporting; shard-index metadata work can grow as the bucket gains shards.
+There is no external cursor: markers live in the same bucket and backup as the data, and deletes and restores must treat both together.
+A restored bucket resumes from its restored markers.
+A stream with no marker, whether a new zone, an empty bucket or a data-only restore, seeds from Cloudflare's whole available retention window.
+That may replay existing data, but it never uses a later traffic point to skip an unfinished chunk.
+Missing markers cannot establish the completeness of history Cloudflare no longer holds.
 
 **The retention floor is read, not assumed.**
 Each run makes one GraphQL settings query (`viewer.zones.settings.httpRequestsAdaptiveGroups.notOlderThan` for the first zone, applied to all because every zone is on the same plan, and `viewer.accounts.settings.rumPageloadEventsAdaptiveGroups.notOlderThan` for the beacon), subtracts it from the run's start, rounds **down** to the hour and adds a two-hour margin.
@@ -452,11 +457,12 @@ A chunk that fans out past the budget once started still fails loudly: a stream 
 A successfully-queried chunk with **zero rows** still writes its `ingest_status` point.
 Without that, a genuinely quiet month would look identical to a month of broken ingestion and would trip the gap alarm below for no reason.
 
-**A chunk's points are written oldest-first, and that ordering is part of the resume rule.**
+**A chunk's marker is written last.**
 A chunk over 5,000 series is sent to InfluxDB in several batches, so a later batch can fail with earlier ones already durably stored.
-Because the watermark is `max(_time)` over what *is* stored and the next run rewinds only 2 hours behind it, a surviving partial write has to be a **prefix** of the chunk in time.
-Ordered any other way — the code once sorted on the tag tuple, zone first — a surviving first batch could carry points from the last hour of a 23-hour chunk while its first hours went unwritten; the watermark would jump past them, the 2-hour rewind would fall short, and Cloudflare would delete them.
-The `ingest_status` marker is appended after every data point for the same reason.
+The `ingest_status` marker is appended after every data point and is the sole progress signal.
+Until that final marker is written, the next run resumes from the preceding committed chunk with its usual two-hour overlap and replays the unfinished chunk.
+The first chunk of a stream with no marker is replayed from the retention floor.
+Data points remain ordered oldest-first so a partial write is a chronological prefix, but they no longer advance the watermark.
 
 ### Gaps are permanent, so they are loud
 
@@ -472,7 +478,7 @@ It still ingests everything that *is* still available in the same run.
 The alarm fires once: the next run's watermark is current again, which is the intended behaviour — a permanent hole should be recorded permanently, not re-alerted hourly.
 
 `ingest_gap` deliberately uses a field named `missing_hours`, not `count`.
-The watermark query filters on `_field == "count"`, so a gap marker can never advance the watermark and claim the hole was filled.
+The watermark query filters on `_measurement == "ingest_status"` and `_field == "count"`, so a gap marker can never advance progress and claim the hole was filled.
 
 To surface gaps, add an **annotation** query on `ingest_gap` to the Cloudflare dashboard.
 A panel over `http_requests` alone will not show them.
@@ -551,10 +557,13 @@ The sequence, done on 2026-10-21 for `content_type`:
 
 The false gap in step 4 is a standing artefact of this runbook, not of normal operation, and it will recur on every re-ingest.
 In normal operation every hourly run writes a zone-tagged `ingest_status` marker at `now - 1s` for every zone, traffic or not, so a zone's watermark is at most about an hour old and `resume()` can only report a gap after a 31-day outage, which is a real gap.
-The delete removes every `count` point from the floor `F` onward, markers included, so a zone's watermark becomes its newest surviving point below `F`.
-A zone then fires when it has no `count` point in `[F - 1h, F)`, which needs two things at once: the hour below `F` was ingested as part of a 23-hour catch-up chunk (a seed or a post-outage run), so its markers sit 23 hours apart instead of hourly, and the zone had no requests in that hour.
-Zones with no surviving point at all seed from `F` with no gap, and zones busy every hour have an `http_requests` point at `F - 1h`, which is why only `making-tracks.app` fired on 2026-10-22 (its newest point below the floor was `http_requests` at 15:00Z, two silent hours before the floor).
-The whole 31-day window was re-ingested in 23-hour chunks on 2026-10-22, so a re-ingest before roughly 2026-11-23 fires it again for every sparse-but-not-silent zone.
+The delete removes the data and commit markers from the floor `F` onward, so a zone's watermark becomes its newest surviving commit marker below `F`.
+A zone then fires when that marker's hour is earlier than `F - 1h`.
+This can happen when the floor lands inside a 23-hour catch-up chunk: the chunk's end marker was deleted and its preceding marker is much older, even though data below `F` survived.
+Traffic points no longer rescue busy zones from this conservative warning; every zone in that marker state can fire, whether it had requests in the hour below `F` or not.
+The 2026-10-22 observation that only `making-tracks.app` fired belonged to the old data-point lookup and does not predict which zones fire now.
+Zones with no surviving marker seed from `F` without a gap, and the false-gap cleanup in step 5 still applies.
+
 No tolerance for short gaps is added, because it would mask the real one-to-two-hour gap a 31-day outage produces.
 The first run of a long catch-up also stops at the call budget: the 2026-10-22 run committed 8 chunks per zone, 172 chunks and 173 of 180 calls, and the beacon reached only six chunks.
 

@@ -13,14 +13,12 @@ account (`rumPageloadEventsAdaptiveGroups` -> `page_loads`).
 
 THE FOUR RULES THIS SCRIPT EXISTS TO ENFORCE. Read them before changing anything.
 
-  1. THE DATA IS ITS OWN WATERMARK. The resume point is max(_time) PER STREAM
-     over the `cloudflare` bucket, read back from InfluxDB on every run. There
-     is no state file, no PVC and no ConfigMap cursor, because all three can
-     disagree with what was actually stored — after a restore, after a manual
-     delete, after a partial write. This cannot. The zones themselves are
-     enumerated from the Cloudflare API on every run, not configured, so a
-     zone with no points at all is new and is seeded from Cloudflare's whole
-     retention window.
+  1. RESUME FROM THE STREAM'S COMMIT MARKER. The resume point is the newest
+     ingest_status marker PER STREAM, read from InfluxDB on every run. Markers
+     share the data's bucket and backup; deletes and restores must treat both
+     together. A stream with no marker seeds from Cloudflare's whole available
+     retention window, replaying any data already present. There is no external
+     cursor, and zones are enumerated from the Cloudflare API on every run.
 
   2. A FAILED QUERY IS NOT AN EMPTY ONE. Cloudflare answers a broken query with
      HTTP 200 and a non-empty `errors` array in the body. Treating that as "no
@@ -725,19 +723,10 @@ def esc_tag(value):
 def points(acc):
     """Yield line protocol for every accumulated series, OLDEST FIRST.
 
-    The timestamp ordering is load-bearing, not cosmetic. influx_write() sends
-    these in batches, so a later batch can fail with earlier ones already
-    durably stored; the watermark is max(_time) over what IS stored, and the
-    next run rewinds only OVERLAP_HOURS behind it. Ordered by anything else —
-    this previously sorted on the tag tuple, zone first and timestamp last — a
-    surviving first batch carries points from the END of a 23-hour chunk while
-    hours near its START go unwritten. The watermark then jumps past them, the
-    2-hour rewind does not reach back far enough, and Cloudflare deletes them:
-    silent permanent loss of exactly the hours this job exists to preserve.
-
-    Sorting by timestamp makes any partial commit a PREFIX of the chunk, which
-    is the one shape the rewind can recover from. The remaining key fields are
-    kept in the sort only to make the output deterministic.
+    Keep partial writes as a chronological prefix. Progress comes from the
+    commit marker appended after all the data, so a failed batch leaves that
+    marker unchanged and the next run replays the unfinished chunk. The other
+    key fields make output deterministic within each timestamp.
     """
     def oldest_first(item):
         return (item[0][-1],) + item[0][:-1]
@@ -758,8 +747,8 @@ def points(acc):
 def beacon_points(acc):
     """Line protocol for the page_loads series, oldest first (see points()).
 
-    `source=beacon` is on every point so the stream's watermark is its own
-    data, exactly as a zone's is: influx_watermarks() groups on it.
+    `source=beacon` identifies the data stream; its separate ingest_status
+    marker records progress after the chunk's data has been written.
     """
     def oldest_first(item):
         return (item[0][-1],) + item[0][:-1]
@@ -785,10 +774,8 @@ def influx_write(cfg, lines):
         "Content-Type": "text/plain; charset=utf-8",
     }
     # Batched so one oversized body cannot be rejected wholesale, and so a
-    # partial failure still leaves earlier hours durably stored. That second
-    # property depends entirely on `lines` arriving oldest-first — see points().
-    # The caller appends its ingest_status marker last, after every data point,
-    # for the same reason.
+    # partial failure still leaves earlier hours durably stored. The caller
+    # appends its ingest_status marker last; without it the chunk is replayed.
     for i in range(0, len(lines), 5000):
         batch = "\n".join(lines[i:i + 5000]).encode()
         status, text = http_post(url, batch, headers)
@@ -797,32 +784,19 @@ def influx_write(cfg, lines):
 
 
 def influx_watermarks(cfg):
-    """{(zone, source): newest `count` point with those tags}; {} if never written.
+    """{(zone, source): newest commit marker time}; {} if no markers exist.
 
-    Edge data points carry `zone` and no `source`; edge markers carry both
-    (`source=cloudflare`); the beacon's points and marker carry
-    `source=beacon` and no `zone`. main() folds that into one watermark per
-    zone and one for the beacon. The pair ("", "cloudflare") is the global
-    ingest_status marker from before 2026-10-20 and is ignored.
-
-    DO NOT "tidy" this into a bare group()/keep() over every field. That form
-    collides whenever two fields in the bucket have different value types
-    ("schema collision: cannot group float and string types together") and the
-    resulting error body parses as "no data", which is how ingest-freshness
-    reported STALE for 25 straight days. Filtering to a single integer field
-    before grouping is what makes the merge type-safe.
-
-    `_field == "count"` covers http_requests, page_loads and ingest_status, so
-    an hour with genuinely zero traffic still moves a stream's watermark. It
-    deliberately does NOT cover ingest_gap's `missing_hours`: a gap marker
-    records a hole, it must never claim the hole was filled.
+    Edge markers have source=cloudflare and a zone; the beacon has source=beacon
+    and no zone. main() ignores the old zone-less Cloudflare marker.
+    Keep the measurement/field filters before last() for storage pushdown.
+    The all-age range preserves stale markers for retention-gap reporting.
     """
     flux = (
         'from(bucket:"%s")\n'
         '  |> range(start: 1970-01-01T00:00:00Z)\n'
-        '  |> filter(fn: (r) => r._field == "count")\n'
-        '  |> group(columns: ["zone", "source"])\n'
-        '  |> max(column: "_time")\n'
+        '  |> filter(fn: (r) => r._measurement == "ingest_status" '
+        'and r._field == "count")\n'
+        '  |> last()\n'
         '  |> keep(columns: ["zone", "source", "_time"])\n' % cfg["bucket"]
     )
     url = "%s/api/v2/query?org=%s" % (cfg["url"], cfg["org"])
@@ -957,7 +931,7 @@ def main():
     # 2026-10-20, when the watermark was one value for every zone. It is NOT a
     # floor for any zone: it was used as one on the first enumerated run and
     # lifted the 19 new zones past hours their first run had not reached
-    # (14:46 to 19:00 UTC that day, never fetched). Only a stream's own points
+    # (14:46 to 19:00 UTC that day, never fetched). Only a stream's own markers
     # may say where it resumes.
     watermarks = {}
     for (zone, source), newest in marks.items():
@@ -1038,8 +1012,8 @@ def main():
             # An empty chunk is a real answer and must still move this
             # stream's watermark, otherwise a genuinely quiet month would be
             # indistinguishable from a month of broken ingestion and would
-            # raise a false gap alarm. Appended AFTER every data point: see
-            # points() for why the order matters.
+            # raise a false gap alarm. This marker is the sole commit signal:
+            # append it AFTER every data point so failed batches get replayed.
             lines.append(
                 "ingest_status,%s count=%di,chunk_seconds=%di %d"
                 % (stream["tags"], len(acc),
