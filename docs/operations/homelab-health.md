@@ -540,7 +540,8 @@ The sequence, done on 2026-10-21 for `content_type`:
 
    The `ingest_gap` delete is harmless and keeps the bucket honest: a gap marker inside the refetched window would describe a hole the refetch fills.
 4. Run one manual job: `kubectl -n health create job --from=cronjob/cloudflare-analytics cf-analytics-<reason>`.
-   Expect `verdict=gap` from its first pod for every zone that has no `count` point in the hour below the floor; let the `backoffLimit: 1` retry run and report `verdict=ok`.
+   Expect `verdict=gap` when a zone's newest surviving `ingest_status` marker predates the hour below the floor.
+   Let the `backoffLimit: 1` retry run and report `verdict=ok`.
 5. Delete each false `ingest_gap` marker the first pod wrote: every marker whose `_time` is between the floor minus 23 hours and the floor.
    Read them first, then delete one zone at a time:
 
