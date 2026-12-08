@@ -20,11 +20,21 @@ Use these settings for HTTP monitors unless a recorded reason requires a departu
 | Accepted status codes | `200-299`, or the endpoint's recorded healthy response | Do not widen the set to hide a failure |
 | Certificate expiry / ignore TLS | defaults | TLS terminates at the Cloudflare edge |
 
+### Notifications and groups
+
+Attach Telegram to every individual monitor, including new ones.
+Groups organise monitors and never notify: a child sends its own named failure and recovery, without a duplicate from its group.
+Keep the Telegram transport enabled.
+
+Telegram is marked as a default notification, so Kuma selects it on new groups too; untick it before saving a group.
+Do not apply the transport to all existing monitors: that also restores group bindings.
+Check individual bindings after a bulk edit.
+
 ### Departures and their reasons
 
 A departure is deliberate only when its reason is recorded.
 
-- `family-foqos.app` and `recordwell.app website` enable cache-busting, also without a recorded reason.
+- `family-foqos.app` and `recordwell.app website` enable cache-busting without a recorded reason.
 - The two `api.recordwell.app` monitors use JSON Query and require `$.status` to equal `ok`, because HTTP 200 alone cannot establish application health.
 - `hae.cynexia.com` accepts 401 because its origin requires authentication; the response proves the edge, tunnel and origin answered.
   It also sets `maxredirects` to 0 without an Access app; no reason for that departure is recorded.
@@ -41,7 +51,36 @@ The `uptime-kuma` container sets `NODE_OPTIONS=--network-family-autoselection-at
 A push monitor receives a job's heartbeat rather than sending a request.
 Its interval and retry allowance follow the job's schedule and tolerated lateness; read the current values from the [live monitor table](#monitor-list).
 The normal contract is `up` on success and `down` on failure.
-There is no `/start` signal: the job's own deadline bounds a hang, and the monitor's interval plus retry bounds silence.
+There is no `/start` signal: the job's own deadline bounds a hang, and the monitor's interval plus retry allowance bounds silence in steady state.
+
+Eight push monitors allow two retries to absorb a job failure followed by its own successful retry.
+Their retry intervals are halved, preserving the steady-state time from the last UP to a missing-heartbeat alert.
+Times below include the heartbeat interval and both retries.
+
+| Monitor | Heartbeat interval | Retries | Retry interval | Missing-heartbeat alert after last UP |
+|---|---:|---:|---:|---:|
+| `homelab-keel-fresh` | 24h | 2 | 3h | about 30h |
+| `vps-keel-fresh` | 24h | 2 | 3h | about 30h |
+| `health-influx-backup` | 24h | 2 | 3h | about 30h |
+| `homelab-cloudflare-analytics` | 1h | 2 | 1h | about 3h |
+| `homelab-hermes-pull` | 24h | 2 | 1h | about 26h |
+| `hindsight-pg-dump` | 24h | 2 | 1h | about 26h |
+| `netdisco-pg-dump.` | 24h | 2 | 1h | about 26h |
+| `hindsight-canary` | 1h | 2 | 15m | about 90m |
+
+For pure silence, the approximate total is `interval + maxretries × retry_interval`.
+Retries count failed checks; they do not guarantee a timed grace after every failure push.
+A queued missing-heartbeat check can consume another retry after a failure push.
+The operator accepts later alerts for persistent explicit failures, by about one new retry interval; a timer-generated alert can still carry a generic missing-heartbeat reason.
+A throwaway monitor proved the analytics failure/retry sequence stayed PENDING through both the failure push and queued timer, then returned to UP without going DOWN.
+
+Saving an active push monitor restarts its timer, as a Kuma restart does.
+Its first check waits one heartbeat interval after the restart, so the first missing-heartbeat alert can be later than the table by the age of the last UP at save time.
+This also applies to rollback saves; subsequent genuine UP heartbeats restore the normal timing.
+Accept this one-time delay when saving these eight monitors together; do not send synthetic production UPs to conceal it.
+
+These settings apply only to the eight monitors above.
+Withings, Hal, the GitHub mirror, Hermes alive, both Jottacloud monitors and the two jobs below retain their existing settings.
 
 Two jobs have recorded reasons to send nothing on some runs.
 `health-garmin-and-apple-ingest` stays silent unless both buckets are fresh, preserving the tolerance for an operator who has not synced a watch.
@@ -54,7 +93,7 @@ Its last successful message's `apple_age_h=` and `garmin_age_h=` identify the ag
 Kuma reads `status` and `msg` from the query string and discards the POST body.
 A failed backup therefore reports by silence; the unrouted requests produce one cosmetic warning on success and two on failure.
 Re-check the image's request contract after an update; a changed success path or method can stop reporting.
-Archive uses its own push token, the Synced notification bindings and backup group, a 21600-second interval, and one 7200-second retry.
+Archive uses its own push token and individual Telegram binding in the backup group, a 21600-second interval, and one 7200-second retry.
 Keep the Archive monitor paused until its first bootstrap Job starts; the two monitors must not share a token.
 
 ### The self-monitor (layer 4)
@@ -89,8 +128,15 @@ Never put credentials on argv or in terminal output.
 An empty username or password produces `authIncorrectCreds`, which can resemble incorrect credentials.
 Make the sweep read-only unless `--apply` is supplied.
 Rehearse it before enabling writes.
-`edit_monitor` merges supplied fields over the existing monitor; preserve the other fields.
-Verify the change with a before-and-after diff of the read-only monitor query.
+The client’s `edit_monitor` fetches the monitor and merges supplied fields into its payload, but the server overwrites fields and rewrites notification bindings.
+Rehearse the exact call on a throwaway monitor and compare its complete database row and bindings before trusting a client against a newer Kuma version.
+The older `uptime-kuma-api` 1.2.1 client omits `conditions` on creation; Kuma 2.5.13 requires an explicit empty list for a new push monitor without conditions.
+For edits, preserve SQL NULL in JSON fields: the API can return a normalised value that would otherwise change an unrelated column on save.
+Kuma 2.x deletion also takes a `deleteChildren` argument; use `false` when deleting a throwaway monitor.
+Before production writes, save a snapshot with tokens, URLs, headers and credential-bearing values excluded; keep protected values only in memory for equality checks.
+After each save, compare the complete row and bindings against the expected change, including the individual Telegram binding, and stop at the first unexpected difference.
+Record push save times and last-UP ages to explain the one-time timer delay above.
+Never edit the SQLite database directly.
 
 ### Monitor list
 
