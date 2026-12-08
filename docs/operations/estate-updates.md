@@ -65,8 +65,8 @@ The control-plane count determines whether an upgrade causes an outage or rolls 
 
 | Cluster | Talos | Kubernetes | Control-plane nodes | Confirmed |
 |---|---|---|---|---|
-| homelab | 1.14.2 | 1.37.1 | 1 (`talos-5yn-s9u`) | September 29, 2026 |
-| vps | 1.14.2 | 1.37.1 | 3 (`ubuntu-16gb-fsn1-2`, `ubuntu-4gb-fsn1-2`, `ubuntu-4gb-nbg1-1`) | September 29, 2026 |
+| homelab | 1.14.7 | 1.37.3 | 1 (`talos-5yn-s9u`) | December 8, 2026 |
+| vps | 1.14.7 | 1.37.3 | 3 (`ubuntu-16gb-fsn1-2`, `ubuntu-4gb-fsn1-2`, `ubuntu-4gb-nbg1-1`) | December 8, 2026 |
 
 Read the live versions and control-plane counts:
 
@@ -190,7 +190,15 @@ Kube-proxy remained v1.36.4.
 Both syncs completed with zero backlog and all active workloads Running and Ready.
 VPS retained `--iface-can-reach=10.0.0.1`, and a pod resolved and connected to a Service with its endpoint on another node.
 
-Current bootstrap state, September 29, 2026: the Kubernetes sync moved only kube-proxy from v1.36.4 to v1.37.1 on both clusters, retaining CoreDNS v1.14.7 and Flannel 0.28.9 with `outofsync: 0`; the Kubernetes upgrades took five minutes on homelab (22:20–22:25 UTC) and approximately eight minutes on VPS (22:25–about 22:33 UTC).
+On September 29, 2026, the Kubernetes sync moved only kube-proxy from v1.36.4 to v1.37.1 on both clusters, retaining CoreDNS v1.14.7 and Flannel 0.28.9 with `outofsync: 0`; the Kubernetes upgrades took five minutes on homelab (22:20–22:25 UTC) and approximately eight minutes on VPS (22:25–about 22:33 UTC).
+
+Current bootstrap state, December 8, 2026: both clusters run Talos 1.14.7 and Kubernetes 1.37.3.
+The reviewed sync moved both Flannel images from 0.28.9 to v0.28.11 and kube-proxy from v1.37.1 to v1.37.3, retaining CoreDNS v1.14.7.
+It removed redundant architecture affinity from kube-proxy and CoreDNS while retaining Linux affinity.
+Both clusters report `outofsync: 0`, with all active workloads Ready.
+VPS retains `--iface-can-reach=10.0.0.1`; DNS and Service traffic from both non-storage nodes to the storage node passed.
+Homelab retains QEMU guest agent 11.1.1 and the standard-catalog Tailscale 1.104.5; no Tailscale bootstrap was needed.
+The same session deployed local-path v0.0.38 on both clusters, NFS CSI v4.13.6 and cert-manager v1.21.3 on homelab.
 
 Read the distinct changed lines to identify what differs across the backlog:
 
