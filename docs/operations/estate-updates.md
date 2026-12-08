@@ -25,8 +25,8 @@ Meilisearch is rebuildable and follows `v1` with `MEILI_UPGRADE_DB=true` permane
 Renovate retains its three-day stability wait and the MCP build-input automerge.
 The existing 45-day infrastructure heartbeat period does not match the few-times-yearly session cadence; its configuration remains unchanged.
 
-**The repository builds one image, and its update needs no manifest apply.**
-The repository's one workflow builds `ghcr.io/mnbf9rca/influxdb-mcp-server` from `homelab/health/mcp/`.
+**The repository builds two images in separate workflows.**
+The InfluxDB MCP workflow builds `ghcr.io/mnbf9rca/influxdb-mcp-server` from `homelab/health/mcp/`.
 The Deployment follows its floating `stable` tag under Keel.
 Renovate groups the `node` base image, pinned `influxdb-mcp-server` package and corresponding lockfile as **influxdb-mcp build inputs**.
 The pull request build creates and signs the image; the merge promotes that digest to `stable`.
@@ -36,7 +36,13 @@ Confirm that the merge's `promote` run passed.
 This change needs no `make apply-homelab`, and its `make diff-homelab` is empty.
 The `alpine/k8s` runtime in `homelab/health/` remains pinned and needs an ordinary apply.
 
-The build-input group automerges after its three required checks and the three-day `minimumReleaseAge` wait pass.
+The second workflow builds `ghcr.io/mnbf9rca/hermes-security-reviewer` from `hermes-vm/sandbox-image/`.
+Its PR build tests and signs the candidate; `sandbox-promote` verifies and promotes the same digest to `stable` after merge.
+The reviewer profile follows `stable`, and the VM's weekly refresh pulls it and replaces only idle stale-image containers.
+It needs no cluster manifest apply.
+Its build inputs retain the seven-day stability wait; delivery and rollback are in [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
+
+The InfluxDB MCP build-input group automerges after its three required checks and the three-day `minimumReleaseAge` wait pass.
 An open Renovate pull request with a failed check therefore needs attention.
 Read the failed check before taking further action.
 Do not merge past a failed or pending check.

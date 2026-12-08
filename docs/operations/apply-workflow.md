@@ -352,6 +352,22 @@ So each patch is substituted into a `mktemp` file that is `shred`ed on every exi
 `apply-talos` is **homelab-only** — its glob is hardcoded to `homelab/talos/machineconfig-patches/`.
 `vps/talos/machineconfig-patches/` has no Makefile target; those patches are applied by hand with `omnictl apply -f <file>`.
 
+### Tailscale extension updates
+
+Tailscale on the homelab Talos host is an immutable system extension, not a Kubernetes workload.
+Its binary version comes from the selected Talos release's extension catalog; Keel and host package auto-updates do not update it.
+Check the offered version before promising the latest upstream client:
+
+```bash
+omnictl get talosextensions <talos-version> -o json | jq '.. | objects | select(.name? == "siderolabs/tailscale") | {name, version, ref, digest}'
+```
+
+Omni's Talos upgrade retains the selected extension set and installs the versions in that catalog.
+Preserve `siderolabs/tailscale` and `siderolabs/qemu-guest-agent`, then verify `talosctl get extensions` and subnet routing after reboot.
+Changing the ExtensionServiceConfig changes settings, not the embedded binary.
+An ordinary upgrade retains the node identity and does not need the bootstrap below.
+The separate Ubuntu video VM follows its native stable package updates; the VPS Talos nodes have no Tailscale extension.
+
 ### Tailscale bootstrap
 
 Node registration on the tailnet needs a one-shot auth key with `tag:server`, which must never live in steady-state config.
