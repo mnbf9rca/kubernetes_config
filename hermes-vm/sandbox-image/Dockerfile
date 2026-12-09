@@ -1,5 +1,5 @@
 FROM ghcr.io/astral-sh/uv:0.12.24@sha256:3af4716e991d6956a41e573eab705d0ee08500cd829ed30293eb8472f372c65a AS uv
-FROM nousresearch/hermes-sandbox:v0.23.5-desktop@sha256:bac3bbfb231bdadcf8bcb2f43a2950ed4d884849d130816b87d8df16c40c7b58
+FROM nousresearch/hermes-sandbox:v0.23.6-desktop@sha256:9bcea80aae9d70848750032b6be2da19d17e18a740542e1919e8e07d41608fa2
 
 # Renovate pairs each release with the checksum of its Linux amd64 attachment.
 ARG SHELLCHECK_VERSION=v0.11.0
