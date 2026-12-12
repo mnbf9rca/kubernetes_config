@@ -78,7 +78,7 @@ The October 15 record below describes the earlier enabled default.
    Read its upstream changes against the affected profiles' configuration before proceeding; escalate configuration, credentials, mounts or profile-behaviour changes first.
    6. Update every non-bundled plugin through `hermes plugins update <name>` in each home where it is separately installed, using `-p <profile>` for named profiles.
    Accept only the native scanner's **safe** verdict; stop and escalate **caution** or **dangerous**, without `--force`, confirmation or a scan bypass.
-   Catalogue updates can silently accept caution on reviewed pins: first stage the exact offered pin with the updater's user-file carry rules and run `tools.plugin_guard.scan_plugin` in the selected PM runtime, requiring safe before invoking the updater.
+   Catalogue updates can silently accept caution on reviewed pins: first stage the exact offered pin with the updater's user-file carry rules and run `hermes_cli.plugins_install_scan.scan_plugin(plugin_dir, source="", reviewed=())` in the selected PM runtime (`tools.plugin_guard` is its forwarding shim), requiring safe before invoking the updater.
    Record the scan verdict and resulting version/pin for every copy; do not treat the updater's exit status alone as scan evidence.
    7. Follow upstream's plugin activation/restart guidance, then verify every affected profile and the feature each plugin serves after the coherent runtime starts.
    For Hindsight this means the actual dashboard panels/hubs, existing expected-bank reads and scheduled backend canary in step 11.
@@ -168,6 +168,61 @@ Ruling 4 permits ordinary `uv pip install` of `pyyaml==6.0.3` into the current P
 Use a WebUI-owned target directory only when PM polices installed contents.
 Use no hand-rolled extraction or core lock edits.
 Recheck the existing import-failed gate after every generation change.
+
+### Completion record: December 12, 2026
+
+Core is stable **1.0.2**, `750c82d8c6ea29fe0d431cd71d4baef86692eb64`; external WebUI is stable **0.52.796**, `931f7013e1b973f096e02c8a8b14cfb25abdb0c7`.
+Native core update returned success; the selected PM uses Python 3.14.9 and SQLite 3.53.1.
+All six homes migrated to config **57** and state schema **35**, with successful `quick_check`.
+The built stamp matches core without `adoptedAt`, source completion is clear, native restart obligations cleared, and no VM reboot was owed.
+The reserved window ran 16:31:28–17:47:43 UTC; services were back by 17:03:52 UTC.
+Final checks passed all 56 live SQLite databases; the temporary reboot hold was removed last and apt policy restored to true/true/04:45.
+No core patch or PyYAML supplement was needed.
+The three services serve from the selected PM; authenticated browser surfaces and four existing messaging profiles passed.
+
+| Profiles | Main provider/model | Delegation |
+|---|---|---|
+| default, emh, hal | openai-codex / gpt-6.3-astra-900k | openai-codex / gpt-6.2-sol-900k |
+| web_watcher, safer_web_reader | openai-codex / gpt-6.3-astra-900k | Existing restricted surfaces preserved |
+| security_reviewer | nous / z-ai/glm-5.3 | Worker-only; unchanged |
+
+Actual Codex turns resolved **872000** context; default's main and helper endpoints are `https://chatgpt.com/backend-api/codex`.
+Default's saved endpoint is empty; no default model slot remains on Nous, including inactive MoA helper definitions.
+The real default delegate also used Codex/6.2 Sol with 872000 context.
+Saved high effort is preserved on default/emh/hal; unsaved watcher/reader settings retain the account's medium default.
+Saved `cache_ttl: 5m` remains: Anthropic cache markers do not govern Codex Responses.
+MoA is off on default/emh/hal after zero-use audits; definitions remain.
+Only emh job `66a476f57749` changed its model pin to gpt-6.2-sol-900k; job identities, schedules and delivery contracts remain intact.
+Dashboard sessions use the gateway.
+Four declined catalog plugins (google, hermes-mobile-app-connector, qqbot, weixin) remain disabled and uninstalled in every home; Hal's removed native homeassistant plugin stays absent.
+
+**Catalog availability remains a limit.** Core 1.0.2's offline 900k allowlist predates GPT-6.3.
+Without usable live/cached account windows, the saved 900k name can resolve to 272000 context and compaction near 136000.
+Acceptance proved 872000 at that time, not indefinite catalog availability.
+The authorized model-only fallback is `openai/gpt-6.1-sol-900k`, keeping Codex and the empty default endpoint; it was not needed.
+Real emh browser tool use, continuation, native manual compaction and another resumed tool turn passed on 6.3.
+Default, Hal and watcher browser tools, gateway-backed dashboard chat, the native fail-closed approval boundary, one native mail and one harmless HA logbook write passed.
+The mail adapter requires a `House: ` subject prefix; the acceptance mail used `House: Hermes 1.0 acceptance — test`.
+The gateway-owned alive job delivered `verdict=ok units=3/3 webui_http=200` to Kuma at 17:33:09 UTC.
+Desktop and reviewer stable images were pulled; refresh retained three busy containers instead of removing them.
+Managed terminal scope/mount parity and a normal default workspace create/read/remove turn passed.
+
+**Reviewer remains unavailable:** acceptance task `t_33459da7` hit `nous_auth_missing_access_token` before inference.
+The credential gap predates this update; there was no observed pre-window failing turn, and its latest earlier native run (November 9) was successful.
+The chief accepted reviewer runtime, report and tooling gates as outstanding; its route remains unchanged.
+The operator can restore its intended credential from a host shell:
+
+```bash
+ssh -t hermes@hermes.cynexia.net '/home/hermes/.local/bin/hermes -p security_reviewer auth add nous --type oauth'
+```
+
+That sign-in and a new reviewer verification remain follow-up work; no login was initiated during this update.
+Both acceptance board tasks were archived through native commands, preserving their results/history.
+Four observer timers were restored to their prior active/enabled states; existing observer failures remain outside this update.
+The complete stopped-state archive is retained in the private persistent directory `/Users/rob/.codex/hermes-recovery-20261212.xtecxz9c/`, mode 0700, archive mode 0600.
+Its SHA256 is `448d45501face33a1d9e9f6bc2e46c5efa54b6eaac4a262199f2dc7a91b8e23f`.
+All 55 copied SQLite databases passed local verification; disposable plaintext copies were removed.
+Retain the full credential-bearing archive until explicit deletion authorization; it is outside git.
 
 ### Completion record: November 9, 2026
 

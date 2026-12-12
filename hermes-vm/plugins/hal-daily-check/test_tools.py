@@ -17,7 +17,7 @@ def mcp_modules(store,predicate):
  policy=types.ModuleType('tools.mcp.policy');policy._tool_is_read_only=predicate
  package.mcp=mcp;mcp.models=models;mcp.policy=policy
  legacy=types.ModuleType('tools.mcp_tool');package.mcp_tool=legacy
- return {'tools':package,'tools.mcp':mcp,'tools.mcp.models':models,'tools.mcp.policy':policy,'tools.mcp_tool':legacy,'tools.mcp_tool_handlers':policy}
+ return {'tools':package,'tools.mcp':mcp,'tools.mcp.models':models,'tools.mcp.policy':policy,'tools.mcp_tool':legacy}
 
 class Registry:
  def __init__(self):self.tools={};self.hooks={}
