@@ -158,9 +158,9 @@ The rules that must not be broken:
   A guidance edit that day landed on another agent's branch because the shared checkout had been switched mid-flight.
 - **Deploy, then merge.**
   A PR branch is applied to the cluster and verified healthy **before** the PR merges: `master` records what has been successfully deployed, never intent.
-  Apply from the branch checkout (the preflight guards still run), confirm the workload is healthy, then the operator merges.
+  Apply from the branch checkout (the preflight guards still run), confirm the workload is healthy and checks have passed, then the chief of staff merges.
   Never merge-then-apply.
-  Documentation changes merge on review.
+  Documentation changes merge after review and passing checks, by the chief of staff.
 - **A branch held open across a session is rebased onto a freshly fetched `origin/master` before every commit to it, not only before an apply.**
   A branch that lacks a commit presents its absence as a deletion, so a stale branch is a revert of everything merged since it was cut — documentation-only branches included, because merging one still rewrites the files it is behind on.
   The rebase-before-apply rule does not cover this: a branch that never reaches a cluster still reaches `master`.
@@ -231,6 +231,14 @@ The rules that must not be broken:
   keel.sh/pollSchedule: "@every 6h"
   ```
 
+## Standing operator rulings (2026-12-12)
+
+- **Push and open pull requests without asking.** Publishing code or documentation to the operator's own repositories has standing approval, including `mnbf9rca/kubernetes_config`.
+- **Low-stakes acceptance tests need no advance question.** A test email to the operator, one harmless Home Assistant write by Hal, and a reviewer's local test card are authorized examples. Choose a harmless test using your judgment.
+- **Use what the operator has already settled.** When a reasonable reading of an earlier answer resolves a question, decide, record the decision and say what you decided instead of asking again.
+- **The chief of staff merges.** Once a change is deployed and verified, or reviewed if documentation-only, and every required check has passed, the chief of staff merges its pull request. Do not ask the operator to merge. Pending, missing or failing required checks still block merge.
+- **Data movement between the operator's own machines needs no approval or question.** This includes this Mac, the Hermes VM and the clusters, and includes backup data, database copies, hashes and manifests. Choose local or remote verification as appropriate and remove disposable copies afterward.
+
 ## When Editing
 
 - **Use three seats for multi-agent work: chief of staff, builder and reviewer.**
@@ -248,10 +256,10 @@ The rules that must not be broken:
   The chief of staff reads `docs/operations/agent-teams.md` before dispatching anything and follows its seat identity and addressing rules.
   The chief of staff does not read inventories, diffs or cluster state itself; those belong to the builder and the reviewer, and reading them is what fills the context the seat exists to keep clean.
   Pass handovers as file paths under `.superpowers/sdd/<plan>/`, never pasted output, with the chief of staff outside that loop.
-  Run every step your credentials and tools allow; ask the operator only for private-vault access, browser sign-in or publication approval.
+  Run every step your credentials and tools allow; ask the operator only for private-vault access, browser sign-in or publication approval not already granted by a standing ruling.
   Roles, loop limits, escalation, access and Herdr commands: `docs/operations/agent-teams.md`.
   **The three seats scale down for documentation-only work.**
-  A change that touches only Markdown, or a test or script copy that no running job executes, takes the light path: the builder edits the files in a worktree, installs any VM copy, and opens the pull request; the chief of staff reads the diff and the checks; the operator merges.
+  A change that touches only Markdown, or a test or script copy that no running job executes, takes the light path: the builder edits the files in a worktree, installs any VM copy, and opens the pull request; the chief of staff reads the diff and the checks, then merges once review and checks pass.
   No written brief, no reviewer round, no report, and no scope question over a sentence.
   The full loop is for anything that reaches a cluster, the VM's running code or configuration, or a credential.
   Operator ruling, 2026-10-24, after a five-file runbook fix went through a brief, a worktree, a reviewer round, two handover documents and a scope decision for removing three words: the fix was right-sized, the ceremony was not.
