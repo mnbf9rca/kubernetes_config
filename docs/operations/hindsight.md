@@ -117,6 +117,70 @@ The Job's completion is the dump verification.
 The dump script checks for at least one `CREATE TABLE` statement and a byte-size floor before publishing.
 The target adds no second copy of those assertions.
 
+### Collation checks after a PostgreSQL image move
+
+A floating PostgreSQL image can replace glibc or ICU while retaining databases and indexes built under the old library.
+A recorded collation version mismatch can therefore mean incorrect text ordering, not just a stale label.
+Check the whole instance after the PostgreSQL image changes:
+
+```sh
+kubectl --context cynexia-homelab -n hindsight exec deploy/hindsight-postgres -c postgres -- \
+  psql -X -U hindsight -d postgres -c \
+  "SELECT datname, datallowconn, datcollversion, pg_database_collation_actual_version(oid) AS actual FROM pg_database ORDER BY datname;"
+```
+
+Inspect `postgres` and the templates as well as `hindsight`.
+`template0` deliberately has a null recorded version and disallows connections; do not enable it just to clear this field.
+On the Alpine PostgreSQL instances, musl supplies no collation version: null/null is not proof that library behavior stayed unchanged.
+The cross-cluster audit must inspect ordinary containers **and restartable init containers**; Netdisco's PostgreSQL server is the latter.
+
+Take a fresh readable logical dump before database writes.
+For a mismatch, rebuild affected indexes **before** refreshing the recorded version.
+A refresh alone validates nothing.
+The full database rebuild also covers GIN/trigram indexes that depend on character classification; a text B-tree filter is insufficient.
+Do not delete rows if a unique index rebuild fails.
+Stop and escalate any rebuild failure before refreshing that database.
+
+The PostgreSQL pod has a **64 MiB `/dev/shm` limit**.
+On 12 December 2026, a parallel rebuild requested 63,999,904 bytes with existing shared-memory use and failed with SQLSTATE `53100`.
+The data volume still had about 443 GiB free.
+The approved retry set `max_parallel_maintenance_workers=0` **on the repair connection only**, retaining the server default of 2.
+Do not change the image, manifest or shared-memory mount to repeat this repair.
+For the three affected fixed database names, the successful form was:
+
+```sh
+(
+  set -e
+  for db in hindsight postgres template1; do
+    kubectl --context cynexia-homelab -n hindsight exec -i deploy/hindsight-postgres -c postgres -- \
+      env 'PGOPTIONS=-c lock_timeout=5s -c statement_timeout=10min -c max_parallel_maintenance_workers=0' \
+      psql -X -U hindsight -d "$db" -v ON_ERROR_STOP=1 <<SQL
+REINDEX DATABASE "$db";
+ALTER DATABASE "$db" REFRESH COLLATION VERSION;
+SQL
+  done
+)
+```
+
+Send these statements on standard input as shown.
+Combining them in one `psql -c` string creates an implicit transaction, which `REINDEX DATABASE` refuses.
+A failed command stops this loop; it does not authorize a retry or deletion.
+Rebuilds briefly block writes and most new reads of each affected table; no service stop is needed.
+The serial Hindsight rebuild took about nine seconds in this repair; allow 1–5 minutes of intermittent memory-service blocking.
+
+Afterwards, reconnect to each affected database and require no warning and matching recorded/actual versions.
+Run the existing canary and next dump; require their normal verification and heartbeat results.
+The repair rebuilds indexes but does not recompute stored or generated text-search values.
+Unused named libc/ICU collation definitions may still carry old versions; inspect dependencies before treating those as another affected object.
+This operation does not update the independently versioned pgvector extension catalog below.
+
+The 12 December repair moved `hindsight`, `postgres` and `template1` from 2.36 to 2.41 after rebuilds.
+`template0` stayed unchanged.
+The read-only audit found no tracked mismatch in VPS Umami (PG16 Alpine) or homelab Netdisco (PG18 Alpine native sidecar).
+Their application, `postgres` and template databases all reported null/null, with the musl limitation above.
+Fresh custom-format recovery dumps were read completely with `pg_restore --file=/dev/null` before writes and retained privately off-host.
+The failed parallel attempt refreshed nothing; the authorized serial retry left the image, persistent settings and vector catalog unchanged.
+
 ### pgvector catalog maintenance
 
 An image update replaces pgvector's shared library and SQL scripts, but does not update the database's extension catalog.
