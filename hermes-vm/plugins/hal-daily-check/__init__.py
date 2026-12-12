@@ -172,9 +172,9 @@ def handle_restart_at(args,**kwargs):
 
 
 def _mcp_write_name(tool_name,args):
-    from tools import mcp_tool
-    from tools.mcp_tool_handlers import _tool_is_read_only
-    if mcp_tool._mcp_tool_server_names.get(tool_name)!='HA-MCP':
+    from tools.mcp.models import get_runtime_store
+    from tools.mcp.policy import _tool_is_read_only
+    if get_runtime_store().tool_server_names.get(tool_name)!='HA-MCP':
         return None
     # Hermes normalizes server names in its registry, retaining the original tool suffix.
     name=tool_name.removeprefix('mcp__HA_MCP__')

@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import logging
 
-import model_tools
+from tools import schemas as tool_schemas
 from tools.kanban_tools import (
     _board,
     _default_task_id,
@@ -170,7 +170,7 @@ def _containment_check(tool_name):
     """Return a refusal string when the worker's tool surface has widened.
 
     ``_compute_tool_definitions`` writes the model's actual post-filter tool
-    list to ``model_tools._last_resolved_tool_names`` before returning, in this
+    list to ``tools.schemas._last_resolved_tool_names`` before returning, in this
     process, before the first turn. That list is exactly what a containment
     failure would widen, so both handlers read it.
 
@@ -202,10 +202,10 @@ def _containment_check(tool_name):
     ``disabled_toolsets``, and the ``_RECENTLY_SHIPPED_TOOLSETS`` path, are the
     two known ones.
     """
-    resolved = getattr(model_tools, "_last_resolved_tool_names", None)
+    resolved = getattr(tool_schemas, "_last_resolved_tool_names", None)
     if resolved is None:
         logger.warning(
-            "safer-reader-broker: model_tools._last_resolved_tool_names is "
+            "safer-reader-broker: tools.schemas._last_resolved_tool_names is "
             "missing, so %s ran without the containment guard; the recorded "
             "tool-list diff is now the only detector",
             tool_name,
@@ -213,7 +213,7 @@ def _containment_check(tool_name):
         return None
     if not resolved:
         logger.warning(
-            "safer-reader-broker: model_tools._last_resolved_tool_names is "
+            "safer-reader-broker: tools.schemas._last_resolved_tool_names is "
             "empty, which is its never-populated initial value, so %s ran "
             "without the containment guard; the recorded tool-list diff is "
             "now the only detector",
@@ -222,7 +222,7 @@ def _containment_check(tool_name):
         return None
     if tool_name not in resolved:
         logger.warning(
-            "safer-reader-broker: model_tools._last_resolved_tool_names does "
+            "safer-reader-broker: tools.schemas._last_resolved_tool_names does "
             "not contain %s, which the model has just called, so the list is "
             "stale and %s ran without the containment guard; the recorded "
             "tool-list diff is now the only detector",
