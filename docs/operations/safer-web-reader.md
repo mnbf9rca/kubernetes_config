@@ -359,6 +359,18 @@ The current runtime fully defers the two broker schemas; the guard therefore tak
 The registry overrides provide the kanban boundary on this path; the guard's soft-failure limitation remains unchanged.
 The August injection and SSRF battery below was not repeated during this repair.
 
+### December 12, 2026: core 1.0.2 verification
+
+Broker **1.2.1** reads the live `tools.schemas._last_resolved_tool_names` attribute at each diagnostic check, observing list rebinding after plugin import.
+Missing/empty evidence and fully deferred lifecycle schemas keep their documented soft failure; scoped overrides remain the primary kanban boundary.
+Native public diagnostic `t_7dc2a237`, run 24, completed its five-key envelope and was then archived.
+Its stored tool pin contains web_extract/web_search and the three Tool Search bridges; the deferred catalog contains only safer_reader_task/safer_reader_complete.
+Actual calls read its own task, extracted piece 0 of the one-piece public v1.0.2 release, found no guessed kanban capability, and completed through the broker.
+The persisted route was Codex/gpt-6.3-astra-900k with 872000 context.
+Installed malformed-envelope handling refused `not-json` with the actual task and event rows unchanged.
+Native URL checks blocked file, loopback and cloud-metadata targets before fetching.
+The 55-test reader suite passed under the target PM; no grants or tools were added.
+
 ### November 9, 2026: core v0.23.0 verification
 
 Public diagnostic `t_79075aea`, run 23, completed `done` through the unchanged broker 1.2.0.

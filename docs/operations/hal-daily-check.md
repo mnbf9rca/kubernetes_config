@@ -174,6 +174,10 @@ Suppressed devices are not mistaken for recovered episodes.
 Hal calls native HA-MCP write tools directly.
 A post-tool hook records every write's time, native instruction Message-ID, actual instruction, tool, arguments and result in `daily-check-actions.json`.
 Read actions of write-capable tools (`list`, `get`, `view`, `diff`, `diagnostics`, `network_status`, `ping`, `get_engine_theme`) are excluded from the write log.
+Plugin **1.0.1** resolves provenance from the current `tools.mcp.models.get_runtime_store().tool_server_names` and classifies reads through `tools.mcp.policy._tool_is_read_only` on every hook call.
+Hook exceptions can appear only at debug level, so active services and passing model turns alone do not prove action recording.
+On December 12, an actual Hal browser turn called HA-MCP `ha_call_service` once for harmless `logbook.log`; success created exactly one matching ledger row (`call_4af6cec40ceb4fa1a04ccc6135016f99`).
+No device was targeted. Registered-hook read/non-Hal exclusions and idempotency tests passed under core 1.0.2; the reader, Hal-plugin and connected suites passed 209 tests with no skips.
 Hal does not have to remember a separate logging call.
 Rules changes are recorded there too.
 The next morning puts successful requested actions under Done for you and failed actions under Needs you, since its previous accepted cutoff.

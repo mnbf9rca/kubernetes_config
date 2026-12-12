@@ -1,5 +1,5 @@
 name: hal-daily-check
-version: 1.0.0
+version: 1.0.1
 author: cynexia
 description: Hal daily planning, publication, operator reply rules and native HA write records.
 provides_tools:

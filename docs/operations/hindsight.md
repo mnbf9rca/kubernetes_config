@@ -221,6 +221,12 @@ Select the known-good image version and remove that workload's keel annotations 
 
 ## The client on the hermes VM
 
+On December 12, 2026, default/emh/hal moved to client plugin **2.0.0**, catalog pin `0aca9f80ec87237756c445ac27bf9e5affdc67fe`, alongside Hermes core 1.0.2.
+Each exact candidate scanned safe before native publication. The approved one-use private driver admitted only the new `hindsight-embed>=0.10.3,<2` requirement through native `assume_yes`; installed embed remained 0.10.3.
+All three homes set `page_tools=true`, `page_create_tool=false`, `recall_cron=false`, `retain_kanban=false`; bank identities, mirror and recall-sync settings were preserved.
+Actual dashboard Memory panels and enabled plugin hubs passed; authenticated reads of hermes/hermes-emh/hermes-hal returned HTTP 200 (the default bank remains empty).
+No synthetic verification memory was retained. The backend stayed 1.3.2; this application update did not alter backend images, schemas, collation or extension versions.
+
 **The estate follows upstream's catalog-client dependency policy; it does not independently pin the SDK to match the backend.**
 As of November 9, 2026, on core v0.23.0, Hindsight is catalog plugin 1.2.4 at `f14cc1eb5624b0374cb4d82768eb2e0b9c21ae24`, installed and selected for default/emh/hal.
 Its own authored project dependencies are admitted into PM; an installed plugin directory alone does not prove admission or a live provider.

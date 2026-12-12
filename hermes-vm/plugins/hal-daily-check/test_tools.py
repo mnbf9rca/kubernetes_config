@@ -4,10 +4,21 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import types
 from unittest.mock import patch
 LIB=Path(__file__).resolve().parents[2]/'scripts/hal-daily-check';sys.path.insert(0,str(LIB))
 from test_hal_daily_cards import Board,batch,choice
 spec=importlib.util.spec_from_file_location('daily_plugin',Path(__file__).with_name('__init__.py'));plugin=importlib.util.module_from_spec(spec);spec.loader.exec_module(plugin)
+def mcp_modules(store,predicate):
+ # A holder lets tests replace the live runtime store after plugin import.
+ package=types.ModuleType('tools');package.__path__=[]
+ mcp=types.ModuleType('tools.mcp');mcp.__path__=[]
+ models=types.ModuleType('tools.mcp.models');models.get_runtime_store=lambda:store[0]
+ policy=types.ModuleType('tools.mcp.policy');policy._tool_is_read_only=predicate
+ package.mcp=mcp;mcp.models=models;mcp.policy=policy
+ legacy=types.ModuleType('tools.mcp_tool');package.mcp_tool=legacy
+ return {'tools':package,'tools.mcp':mcp,'tools.mcp.models':models,'tools.mcp.policy':policy,'tools.mcp_tool':legacy}
+
 class Registry:
  def __init__(self):self.tools={};self.hooks={}
  def register_tool(self,**kwargs):self.tools[kwargs['name']]=kwargs;return True
@@ -145,10 +156,8 @@ class NativeMCPNames(unittest.TestCase):
  def test_exact_native_double_underscore_names_skip_reads_and_log_writes(self):
   import types
   names={'mcp__HA_MCP__ha_restart':'HA-MCP','mcp__HA_MCP__ha_get_state':'HA-MCP','mcp__HA_MCP__ha_manage_updates':'HA-MCP','mcp__mail__send':'mail','mcp__HA_MCP__list_resources':'HA-MCP'}
-  modules={'tools.mcp_tool':types.SimpleNamespace(_mcp_tool_server_names=names),'tools.mcp_tool_handlers':types.SimpleNamespace(_tool_is_read_only=lambda server,name:name=='ha_get_state')}
-  import sys
-  package=types.ModuleType('tools');package.mcp_tool=modules['tools.mcp_tool']
-  with patch.dict(sys.modules,dict(modules,tools=package)):
+  modules=mcp_modules([types.SimpleNamespace(tool_server_names=names)],lambda server,name:name=='ha_get_state')
+  with patch.dict(sys.modules,modules):
    self.assertEqual(plugin._mcp_write_name('mcp__HA_MCP__ha_restart',{}),'ha_restart')
    self.assertIsNone(plugin._mcp_write_name('mcp__HA_MCP__ha_get_state',{}))
    self.assertIsNone(plugin._mcp_write_name('mcp__HA_MCP__ha_manage_updates',{'action':'get'}))
@@ -170,9 +179,8 @@ class ReplyReviewReadActions(unittest.TestCase):
   import types
   actions={'ha_manage_updates':['list','get'],'ha_manage_backup':['list','view','diff'],'ha_manage_blueprints':['list','get'],'ha_manage_pipeline':['list','get'],'ha_manage_theme':['list','get_engine_theme'],'ha_manage_radio':['diagnostics','network_status','ping']}
   names={'mcp__HA_MCP__'+name:'HA-MCP' for name in actions}
-  modules={'tools.mcp_tool':types.SimpleNamespace(_mcp_tool_server_names=names),'tools.mcp_tool_handlers':types.SimpleNamespace(_tool_is_read_only=lambda *a:False)}
-  package=types.ModuleType('tools');package.mcp_tool=modules['tools.mcp_tool']
-  with tempfile.TemporaryDirectory() as home,patch.dict(sys.modules,dict(modules,tools=package)),patch.object(plugin,'PROFILE',Path(home)),patch.object(plugin,'_hal_profile',return_value=True),patch.object(plugin,'_reply_context',return_value={}):
+  modules=mcp_modules([types.SimpleNamespace(tool_server_names=names)],lambda *a:False)
+  with tempfile.TemporaryDirectory() as home,patch.dict(sys.modules,modules),patch.object(plugin,'PROFILE',Path(home)),patch.object(plugin,'_hal_profile',return_value=True),patch.object(plugin,'_reply_context',return_value={}):
    for name,verbs in actions.items():
     for action in verbs:
      with self.subTest(name=name,action=action):
@@ -180,3 +188,28 @@ class ReplyReviewReadActions(unittest.TestCase):
       plugin.log_ha_write(tool_name='mcp__HA_MCP__'+name,args={'action':action},result={'success':True})
     self.assertEqual(plugin._mcp_write_name('mcp__HA_MCP__'+name,{'action':'create'}),name)
    self.assertFalse((Path(home)/'daily-check-actions.json').exists())
+
+class TargetMCPRuntime(unittest.TestCase):
+ def test_registered_hook_uses_live_store_current_profile_and_deduplicates(self):
+  name='mcp__HA_MCP__ha_set_value'
+  profile=['hal'];store=[types.SimpleNamespace(tool_server_names={name:'HA-MCP'})]
+  modules=mcp_modules(store,lambda server,tool:tool=='ha_get_state')
+  modules['hermes_cli.profiles']=types.SimpleNamespace(current_profile_name=lambda default:profile[0])
+  registry=Registry();plugin.register(registry);hook=registry.hooks['post_tool_call']
+  with tempfile.TemporaryDirectory() as home,patch.object(plugin,'PROFILE',Path(home)),patch.object(plugin,'_reply_context',return_value={}),patch.dict(sys.modules,modules):
+   call=dict(tool_name=name,args={'value':'acceptance'},result={'success':True},tool_call_id='native-write')
+   hook(**call);hook(**call)
+   path=Path(home)/'daily-check-actions.json';rows=json.loads(path.read_text())['actions']
+   self.assertEqual(list(rows),['native-write']);self.assertEqual(rows['native-write']['tool'],'ha_set_value')
+   before=path.read_bytes()
+   store[0]=types.SimpleNamespace(tool_server_names={name:'other-server'})
+   hook(**dict(call,tool_call_id='other-server'));self.assertEqual(path.read_bytes(),before)
+   store[0]=types.SimpleNamespace(tool_server_names={})
+   hook(**dict(call,tool_call_id='missing'));self.assertEqual(path.read_bytes(),before)
+   store[0]=types.SimpleNamespace(tool_server_names={name:'HA-MCP','mcp__HA_MCP__ha_get_state':'HA-MCP'})
+   hook(**dict(call,tool_name='mcp__HA_MCP__ha_get_state',tool_call_id='read'));self.assertEqual(path.read_bytes(),before)
+   for other in ['default','emh','safer_web_reader']:
+    profile[0]=other
+    hook(**dict(call,tool_call_id=other));self.assertEqual(path.read_bytes(),before)
+   profile[0]='hal';hook(**dict(call,tool_call_id='new-store'))
+   self.assertEqual(set(json.loads(path.read_text())['actions']),{'native-write','new-store'})

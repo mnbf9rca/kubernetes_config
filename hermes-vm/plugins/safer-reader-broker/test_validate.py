@@ -6,10 +6,10 @@
 Stdlib `unittest` run directly, matching the repo's two other suites, and
 NOT pytest -- which cannot collect this file at all, whatever import mode it is
 given. The broker spec's layout puts `test_validate.py` inside a Python
-package, and that package's `__init__.py` must import `model_tools` and
+package, and that package's `__init__.py` must import `tools.schemas` and
 `tools.kanban_tools` at module top level so an upstream rename fails at worker
 start. pytest imports the containing package before the test module, so
-collection dies on `ModuleNotFoundError: model_tools` on any machine that is
+collection dies on `ModuleNotFoundError: tools.schemas` on any machine that is
 not the VM -- which is every machine this test exists to run on. Direct
 execution never touches the package.
 
@@ -70,12 +70,15 @@ def _load_broker_against_stubs():
     stubs = {}
 
     model_tools = types.ModuleType("model_tools")
-    model_tools._last_resolved_tool_names = []
     stubs["model_tools"] = model_tools
 
     tools = types.ModuleType("tools")
     tools.__path__ = []
     stubs["tools"] = tools
+    schemas = types.ModuleType("tools.schemas")
+    schemas._last_resolved_tool_names = []
+    stubs["tools.schemas"] = schemas
+    tools.schemas = schemas
 
     kanban_tools = types.ModuleType("tools.kanban_tools")
     for symbol in (
@@ -125,7 +128,7 @@ def _load_broker_against_stubs():
                 del sys.modules[name]
             else:
                 sys.modules[name] = previous
-    return broker, model_tools
+    return broker, schemas
 
 
 def _unreachable_stub(symbol):
@@ -137,7 +140,7 @@ def _unreachable_stub(symbol):
     return _stub
 
 
-broker, stub_model_tools = _load_broker_against_stubs()
+broker, stub_schemas = _load_broker_against_stubs()
 
 
 def _reject(case, envelope):
@@ -332,7 +335,7 @@ class TestValidEnvelopes(unittest.TestCase):
 class TestContainmentGuard(unittest.TestCase):
     """`_containment_check`: three soft fails, one pass, one hard refusal.
 
-    The guard reads `model_tools._last_resolved_tool_names`, which the stub
+    The guard reads `tools.schemas._last_resolved_tool_names`, which the stub
     module carries; each test sets it and reads the verdict. `None` means
     "carry on", a string means "refuse and return this to the model".
     """
@@ -346,10 +349,10 @@ class TestContainmentGuard(unittest.TestCase):
     ]
 
     def setUp(self):
-        stub_model_tools._last_resolved_tool_names = list(self.FOUR)
+        stub_schemas._last_resolved_tool_names = list(self.FOUR)
 
     def tearDown(self):
-        stub_model_tools._last_resolved_tool_names = []
+        stub_schemas._last_resolved_tool_names = []
 
     def test_the_four_tool_surface_passes(self):
         self.assertIsNone(broker._containment_check(self.TOOL))
@@ -357,7 +360,7 @@ class TestContainmentGuard(unittest.TestCase):
     def test_tool_search_bridges_pass(self):
         # Progressive disclosure replaces plugin tools with these; a bridged
         # list is not a containment failure.
-        stub_model_tools._last_resolved_tool_names = [
+        stub_schemas._last_resolved_tool_names = [
             "web_search",
             "web_extract",
             "tool_search",
@@ -368,14 +371,14 @@ class TestContainmentGuard(unittest.TestCase):
         self.assertIsNone(broker._containment_check(self.TOOL))
 
     def test_an_unexpected_tool_is_a_hard_refusal(self):
-        stub_model_tools._last_resolved_tool_names = self.FOUR + ["kanban_create"]
+        stub_schemas._last_resolved_tool_names = self.FOUR + ["kanban_create"]
         verdict = broker._containment_check(self.TOOL)
         self.assertIsNotNone(verdict)
         self.assertIn("kanban_create", verdict)
         self.assertIn("refused", verdict)
 
     def test_the_refusal_names_every_unexpected_tool(self):
-        stub_model_tools._last_resolved_tool_names = self.FOUR + [
+        stub_schemas._last_resolved_tool_names = self.FOUR + [
             "kanban_create",
             "shell_exec",
         ]
@@ -383,13 +386,21 @@ class TestContainmentGuard(unittest.TestCase):
         self.assertIn("kanban_create", verdict)
         self.assertIn("shell_exec", verdict)
 
+    def test_module_list_rebinding_is_seen_at_call_time(self):
+        stub_schemas._last_resolved_tool_names = list(self.FOUR)
+        self.assertIsNone(broker._containment_check(self.TOOL))
+        stub_schemas._last_resolved_tool_names = self.FOUR + ["shell_exec"]
+        self.assertIn("shell_exec", broker._containment_check(self.TOOL))
+        stub_schemas._last_resolved_tool_names = list(self.FOUR)
+        self.assertIsNone(broker._containment_check(self.TOOL))
+
     def test_a_missing_symbol_is_a_soft_fail(self):
-        del stub_model_tools._last_resolved_tool_names
+        del stub_schemas._last_resolved_tool_names
         try:
             with self.assertLogs(broker.logger, level="WARNING"):
                 self.assertIsNone(broker._containment_check(self.TOOL))
         finally:
-            stub_model_tools._last_resolved_tool_names = []
+            stub_schemas._last_resolved_tool_names = []
 
     def test_an_empty_list_is_a_soft_fail_not_a_vacuous_pass(self):
         # THE REGRESSION THIS EXISTS FOR. The module global is initialised to
@@ -399,7 +410,7 @@ class TestContainmentGuard(unittest.TestCase):
         # containment intact on the strength of a list nobody ever wrote.
         # Soft fail is right -- it must not take completion down -- but it must
         # be a soft fail with a log line, not a silent pass.
-        stub_model_tools._last_resolved_tool_names = []
+        stub_schemas._last_resolved_tool_names = []
         with self.assertLogs(broker.logger, level="WARNING"):
             self.assertIsNone(broker._containment_check(self.TOOL))
 
@@ -409,15 +420,15 @@ class TestContainmentGuard(unittest.TestCase):
         # list says nothing about containment either way -- including when it
         # is stale AND contains a kanban tool, which must not be reported as a
         # live containment failure.
-        stub_model_tools._last_resolved_tool_names = ["web_search", "kanban_show"]
+        stub_schemas._last_resolved_tool_names = ["web_search", "kanban_show"]
         with self.assertLogs(broker.logger, level="WARNING"):
             self.assertIsNone(broker._containment_check(self.TOOL))
 
     def test_the_guard_is_per_tool(self):
         # The read tool asks about itself, and gets the same three states.
-        stub_model_tools._last_resolved_tool_names = list(self.FOUR)
+        stub_schemas._last_resolved_tool_names = list(self.FOUR)
         self.assertIsNone(broker._containment_check("safer_reader_task"))
-        stub_model_tools._last_resolved_tool_names = ["safer_reader_complete"]
+        stub_schemas._last_resolved_tool_names = ["safer_reader_complete"]
         with self.assertLogs(broker.logger, level="WARNING"):
             self.assertIsNone(broker._containment_check("safer_reader_task"))
 
@@ -482,7 +493,7 @@ class TestPostWriteFailures(unittest.TestCase):
     ENVELOPE = '{"status": "OK", "answer": "done", "sources": [], "quotes": []}'
 
     def setUp(self):
-        stub_model_tools._last_resolved_tool_names = [
+        stub_schemas._last_resolved_tool_names = [
             "web_search",
             "web_extract",
             "safer_reader_task",
@@ -501,7 +512,7 @@ class TestPostWriteFailures(unittest.TestCase):
     def tearDown(self):
         for name, value in self._saved.items():
             setattr(broker, name, value)
-        stub_model_tools._last_resolved_tool_names = []
+        stub_schemas._last_resolved_tool_names = []
 
     @contextlib.contextmanager
     def _fake_board(self, board=None, quiet_close=False):
