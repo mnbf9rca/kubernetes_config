@@ -124,7 +124,7 @@ The October 15 record below describes the earlier enabled default.
     4. Read existing expected-bank memory without printing content.
     5. Check the existing scheduled backend canary.
     6. Exercise used HA calls read-only.
-    7. Preserve Hal’s disabled native HA plugin, runner-only HA credentials, operator-managed MCP address and emh’s settings.
+    7. Preserve Hal’s disabled native HA plugin, separate runner and MCP mappings for the shared HA token and emh’s settings.
     Never print passwords, cookies or memory text.
     Do not repeat diagnostic memory writes or create backend Jobs.
 12. Verify serving topology.
@@ -1333,9 +1333,16 @@ The morning script collects facts and sends without an agent; later native cards
 
 The native Home Assistant plugin was disabled and privately archived on October 18, 2026.
 Its private rollback archive was deleted after operator acceptance on 24 October 2026.
-`HASS_TOKEN` and HA credentials were removed from agent/worker mappings.
-Hal uses the operator’s read/write MCP address for explicit authenticated email replies and its standing automatic-update allowlist.
-The host morning runner alone resolves the separate runner credential reference.
+Keep `HASS_TOKEN` unset so the old adapter stays off.
+
+On 15 December 2026, Hal’s `HA-MCP` entry switched to the native Home Assistant endpoint with Spook.
+In Hal’s `config.yaml`, `secrets.onepassword.env` maps `HAL_HA_MCP_TOKEN` to `op://hermes/homeassistant/token`.
+Hermes substitutes that variable into the MCP bearer header at runtime.
+Both consumers use the Home Assistant account `hermes`. The morning runner resolves its token separately as `HAL_DAILY_RUNNER_HASS_TOKEN` in a private mapping.
+Hal’s 1Password cache retains resolved values on disk with a 300-second reuse window.
+Treat the cache as sensitive.
+Rotating this token affects both consumers. Allow the cache to expire, restart the shared gateway and verify both paths.
+
 The old producer and its host-only credential adaptation were removed on 24 October 2026.
 
 Before removal, an empty native watch list limited unsolicited HA event turns.

@@ -87,16 +87,16 @@ The native concurrent-create race is accepted: it can cost one duplicate card.
 
 ### Home Assistant access and mounts
 
-The operator switched Hal's MCP address to read/write on 22 October 2026.
-Hal's HA-MCP URL comes from 1Password through the profile secret map and native substitution.
-Hermes does not redact 1Password-resolved values automatically, so Hal uses a LAN-only direct-access URL.
+Hal connects to Home Assistant’s native MCP server at `https://homeassistant.cynexia.net/api/mcp`, including Spook’s tools.
+Keep the server name `HA-MCP` exactly as written because the write hook matches it case-sensitively.
+Hermes resolves the [shared bearer token](hermes-vm.md#the-former-home-assistant-event-feed-on-hal) at runtime.
 Hal uses native HA-MCP writes on explicit authenticated email replies and for updates on its standing allowlist under each entry's conditions.
 The usual install, reload and restart services are examples, not a whitelist.
 The persona's standing allowlist permission applies inside every daily update-assessment card despite its read-only text; no host policy classifies installs as authorized.
-The native Home Assistant plugin is disabled; `HASS_TOKEN` and HA credentials are absent from agent/worker mappings.
+The separate Hermes Home Assistant plugin stays disabled and `HASS_TOKEN` stays unset.
 Only the host runner resolves `daily_check.runner_secrets.onepassword.env` into a private credential mapping.
 `HAL_DAILY_RUNNER_HASS_URL` and `HAL_DAILY_RUNNER_HASS_TOKEN` do not enter child-process environments.
-The runner enforces its fixed read-command set; it never installs updates or changes Home Assistant.
+The runner limits itself to a fixed set of reads even though its token also permits writes.
 
 Hal retains a writable scripts identity bind, an existing trust boundary rather than a read-only host sandbox.
 Large tool results have a Hal-only read-only identity bind at `/home/hermes/.hermes/profiles/hal/cache/spillover`.
