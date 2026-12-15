@@ -128,10 +128,6 @@ data:
             icon: hermes-agent-alt.svg
             href: https://hermes.cynexia.com
             description: Agent dashboard
-        - Hermes WebUI:
-            icon: hermes.svg
-            href: https://hermes-app.cynexia.com
-            description: Agent chat
         - Hermes Webapp:
             icon: hermes-agent-alt.svg
             href: https://hermes-web.cynexia.com

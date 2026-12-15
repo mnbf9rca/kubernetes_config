@@ -2,7 +2,7 @@
 # Daily liveness check for the Hermes VM's app stack. ZERO MODEL TOKENS.
 #
 # Three assertions, all local, all free: the agent package deep-imports from the
-# current PM environment, the WebUI answers /health on loopback, and all three user
+# current PM environment, the Webapp answers /api/health on loopback, and both user
 # units are active. The verdict is pushed to ONE uptime-kuma push monitor.
 #
 # Canonical copy: hermes-vm/scripts/hermes-app-alive.sh in
@@ -29,9 +29,9 @@
 set -eu
 
 HERMES_HOME=/home/hermes/.hermes
-IMPORT_CHECK=$HERMES_HOME/scripts/hermes-webui-runtime.py
-WEBUI_HEALTH=http://127.0.0.1:8787/health
-UNITS="hermes-gateway hermes-dashboard hermes-webui"
+IMPORT_CHECK=$HERMES_HOME/scripts/hermes-agent-runtime.py
+WEBAPP_HEALTH=http://127.0.0.1:9120/api/health
+UNITS="hermes-gateway hermes-dashboard"
 # Derive the expected count from the same list that the loop checks.
 # shellcheck disable=SC2086 # unit names intentionally split into words
 UNIT_COUNT=$(set -- $UNITS; printf '%s\n' "$#")
@@ -42,8 +42,7 @@ if [ "$UNIT_COUNT" -lt 1 ]; then
 fi
 
 # ---- push URL --------------------------------------------------------------
-# THE TOKEN ARRIVES AS AN INJECTED ENVIRONMENT VARIABLE and is stored nowhere on
-# this VM. hermes's own 1Password secrets provider resolves
+# The gateway injects the token. Its 1Password provider resolves
 # `HERMES_APP_ALIVE_PUSH_TOKEN` from the default profile's
 # `secrets.onepassword.env` at gateway start, and the cron subprocess inherits
 # it. The name is deliberately one no provider registry knows, because the
@@ -90,12 +89,12 @@ push_kuma() {
 
 # ---- verdict enum ----------------------------------------------------------
 #   units-down          fewer than the expected hermes user units are active
-#   import-failed       the shared PM environment cannot import the WebUI and run_agent
-#   webui-unreachable   the WebUI's own /health did not answer 200
+#   import-failed       the shared PM environment cannot import run_agent
+#   webapp-unreachable   the Webapp's own /api/health did not answer 200
 #   ok                  all three passed
 VERDICT=units-down
 UNITS_ACTIVE=0
-WEBUI_HTTP=000
+WEBAPP_HTTP=000
 
 # shellcheck disable=SC2329 # invoked by `trap ... EXIT` below, not by name.
 on_exit() {
@@ -104,7 +103,7 @@ on_exit() {
   msg_reset
   emit "verdict=$VERDICT"
   emit "units=$UNITS_ACTIVE/$UNIT_COUNT"
-  emit "webui_http=$WEBUI_HTTP"
+  emit "webapp_http=$WEBAPP_HTTP"
   if [ "$_xrc" -eq 0 ]; then
     push_kuma up
   else
@@ -153,23 +152,20 @@ main() {
     exit 1
   fi
 
-  # Health alone misses a broken agent import. Use upstream's selected PM
-  # environment for the same WebUI APIs and run_agent used by serving chat.
-  # The helper guards lazy completion and isolates import-time UI settings.
-  # Keep stderr for local diagnosis; the push carries only the verdict enum.
+  # Use the current PM runtime without completing a pending update.
   VERDICT=import-failed
-  if ! (cd / && /usr/bin/python3 "$IMPORT_CHECK" --check-import) >/dev/null; then
-    echo "ERROR: the PM environment cannot import the WebUI and agent" >&2
+  if ! (cd / && /usr/bin/python3 "$IMPORT_CHECK") >/dev/null; then
+    echo "ERROR: the PM environment cannot import run_agent" >&2
     exit 1
   fi
 
-  VERDICT=webui-unreachable
-  WEBUI_HTTP=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' "$WEBUI_HEALTH") || WEBUI_HTTP=000
-  case "$WEBUI_HTTP" in ''|*[!0-9]*) WEBUI_HTTP=000 ;; esac
-  # check-ping-bodies: untaint WEBUI_HTTP - curl's %{http_code}, gated to digits by the case above; the response body is discarded to /dev/null
-  case "$WEBUI_HTTP" in
-    2??) ;;
-    *) echo "ERROR: webui /health returned HTTP $WEBUI_HTTP" >&2; exit 1 ;;
+  VERDICT=webapp-unreachable
+  WEBAPP_HTTP=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' "$WEBAPP_HEALTH") || WEBAPP_HTTP=000
+  case "$WEBAPP_HTTP" in ''|*[!0-9]*) WEBAPP_HTTP=000 ;; esac
+  # check-ping-bodies: untaint WEBAPP_HTTP - curl's %{http_code}, gated to digits by the case above; the response body is discarded to /dev/null
+  case "$WEBAPP_HTTP" in
+    200) ;;
+    *) echo "ERROR: webapp /api/health returned HTTP $WEBAPP_HTTP" >&2; exit 1 ;;
   esac
 
   VERDICT=ok

@@ -87,6 +87,9 @@ class ProfilePolicyTests(unittest.TestCase):
                     self.assertEqual(scope['TERMINAL_DOCKER_IMAGE'], 'old-image' if old_env else 'nousresearch/hermes-sandbox:desktop')
                     self.assertEqual(scope['TERMINAL_DOCKER_RUN_AS_HOST_USER'].lower(), 'true')
                     self.assertEqual(scope['TERMINAL_CWD'], '/workspace')
+                    with patch.dict(os.environ, {'HERMES_MANAGED_DIR': str(home / 'missing')}):
+                        self.assertEqual(build_profile_terminal_scope(home)['TERMINAL_ENV'], 'docker')
+                    self.assertNotIn('TERMINAL_CWD=', env.read_text())
                     self.assertIn('# keep comment', config.read_text())
                     self.assertIn('# keep reference', env.read_text())
                     self.assertIn('UNRELATED=op://example/item/field', env.read_text())
@@ -96,7 +99,7 @@ class ProfilePolicyTests(unittest.TestCase):
             set_hermes_home_override(previous)
 
 
-    def test_mounts_survive_webui_parser_and_repeat_setup(self):
+    def test_mounts_survive_repeat_setup(self):
         helper = Path(__file__).with_name('hermes-profile-docker-setup.sh')
         outer = ast.parse(helper.read_text().split("<<'PYTHON'\n", 1)[1].split('\nPYTHON', 1)[0])
         code = next(n.value for n in ast.walk(outer) if isinstance(n, ast.Constant)
@@ -108,9 +111,7 @@ class ProfilePolicyTests(unittest.TestCase):
                     home = Path(scratch)
                     extra = str(home / "owner's files") + ':/extra:ro'
                     config = home / 'config.yaml'
-                    expected = [extra, str(home / 'workspace') + ':/workspace',
-                                '/home/hermes/.hermes/webui/attachments:/home/hermes/.hermes/webui/attachments:ro',
-                                str(home / 'workspace') + ':' + str(home / 'workspace')]
+                    expected = [extra, str(home / 'workspace') + ':/workspace']
                     atomic_roundtrip_yaml_save(config, {'terminal': {
                         'docker_volumes': expected if old_override else [extra]}})
                     env = home / '.env'
@@ -120,14 +121,6 @@ class ProfilePolicyTests(unittest.TestCase):
                     set_hermes_home_override(home)
                     exec(code, {'home': str(home), 'policy_only': False})
                     self.assertEqual(load_yaml_file_readonly(config)['terminal']['docker_volumes'], expected)
-                    line = next(line for line in env.read_text().splitlines()
-                                if line.startswith('TERMINAL_DOCKER_VOLUMES='))
-                    webui_value = line.split('=', 1)[1].strip().strip('"').strip("'")
-                    try:
-                        parsed = json.loads(webui_value)
-                    except ValueError:
-                        self.fail('helper left mount JSON unreadable by WebUI')
-                    self.assertEqual(parsed, expected)
                     self.assertEqual(json.loads(load_env_file(env)['TERMINAL_DOCKER_VOLUMES']), expected)
                     self.assertEqual(json.loads(build_profile_terminal_scope(home)['TERMINAL_DOCKER_VOLUMES']), expected)
                     self.assertTrue(env.read_text().startswith(unrelated))
@@ -183,8 +176,6 @@ class ProfilePolicyTests(unittest.TestCase):
                     exec(code,ctx)
                     self.assertEqual(config.read_bytes(),original)
                     self.assertEqual(json.loads(build_profile_terminal_scope(home)['TERMINAL_DOCKER_VOLUMES']),volumes)
-                    line=next(x for x in env.read_text().splitlines() if x.startswith('TERMINAL_DOCKER_VOLUMES='))
-                    self.assertEqual(json.loads(line.split('=',1)[1].strip().strip('"').strip("'")),volumes)
                     self.assertEqual(env.stat().st_mode & 0o777,0o640)
                     before=env.read_bytes(),env.stat().st_mtime_ns
                     exec(code,ctx)

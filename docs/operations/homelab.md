@@ -93,7 +93,6 @@ Public `*.cynexia.com` hostnames on this tunnel:
 | `hae.cynexia.com` | Health Auto Export ingest → `apple-health-ingester` |
 | `mcp.cynexia.com` | Claude/Hermes MCP connector, via Cloudflare Access (Managed OAuth) |
 | `hermes.cynexia.com` | Hermes agent dashboard on the hermes VM (`hermes.cynexia.net:9119`, off-cluster), via Cloudflare Access (karakeep-style email policy) |
-| `hermes-app.cynexia.com` | `hermes-webui` on the same VM (`hermes.cynexia.net:8787`, off-cluster) — the server the Hermex iOS app talks to, via Cloudflare Access (Service Auth + the same email policy) |
 | `hermes-web.cynexia.com` | Hermes gateway Webapp on the same VM (`hermes.cynexia.net:9120`, off-cluster), through its own Access app `hermes-web` (email policy only) |
 | `proxy.cynexia.com` | Residential egress proxy for changedetection on the VPS — see [vps.md](vps.md#residential-egress-through-the-homelab) |
 | `home.cynexia.com` | Static service directory in the `homepage` namespace; Access app uses only `allow_cynexia_com` |
@@ -102,7 +101,6 @@ After changing hostnames in `homelab/bootstrap/cloudflared/cloudflared.yaml`, ev
 `make route-homelab-dns` mints them all, but it shells out to `cloudflared tunnel route dns`, which needs an **origin certificate** at `~/.cloudflared/cert.pem`.
 On a machine that has never run `cloudflared tunnel login` that file does not exist, the target aborts under `set -euo pipefail` on the *first* hostname, and a newly added one is never reached — `cloudflared` is not in `make check-tools`, so nothing warns first.
 Either run `cloudflared tunnel login` once, or create the single record through the Cloudflare API (zone `2bf4553c3f994e36202b5f574577d2e5`), which is also the only way to set the record comment this zone uses as its provenance note.
-`hermes-app.cynexia.com` was created that way.
 
 To recreate the credentials Secret, `make create-homelab-cloudflared-secret`.
 
@@ -416,7 +414,7 @@ pve3 specifics that follow from that design:
 - **The hermes VM (103) has a nightly application-state backup.**
   The `hermes-pull` CronJob in the `backup` namespace SSHes to the VM at 02:00 UTC with a restricted forced-command key, runs `hermes backup`, and pulls the zip onto the `hermes-dumps` PVC; the 03:00 restic sweep carries it to B2.
   The zip covers `~/.hermes` only — config, credentials, `state.db`, sessions, profiles, skills, memories.
-  Everything else on the VM (OS, systemd user units, tunnel config, `~/.local/bin` wrappers, the hermes-agent and hermes-webui checkouts, `~/workspace`) stays rebuild territory: rebuild the VM, reinstall hermes, then restore state with `hermes import`.
+  Everything else on the VM (OS, systemd user units, tunnel config, `~/.local/bin` wrappers, the hermes-agent checkout) stays rebuild territory: rebuild the VM, reinstall hermes, then restore state with `hermes import`.
   The restore runbook, the wrapper script, and the key-rotation procedure are in [Hermes VM backup and restore](#hermes-vm-backup-and-restore); monitoring semantics are in [monitoring.md](monitoring.md#healthchecksio-checks).
 
 Both Jottacloud staging trees on the HDD pool use rclone crypt (`DEST_REMOTE` in each workload ConfigMap).
@@ -479,10 +477,10 @@ Delete any operator copy as soon as a procedure finishes with it.
 
 Facts verified on the VM and against the upstream docs (https://hermes-agent.nousresearch.com/docs/ — an `llms.txt` index and a full markdown mirror exist; fetch those rather than searching):
 
-- The zip covers the entire `~/.hermes` home: `config.yaml`, `.env`, `auth.json`, `mcp-tokens/`, `state.db`, sessions, memories, skills, plugins, cron, both profiles, and the bundled node runtime.
+- The zip covers the entire `~/.hermes` home: `config.yaml`, `.env`, `auth.json`, `mcp-tokens/`, `state.db`, sessions, memories, skills, plugins, cron, all profiles, and the bundled node runtime.
   It excludes the `hermes-agent/` checkout, `backups/` itself (which is why the wrapper stages there — the staged copy can never recurse into the next night's zip), `state-snapshots/`, checkpoints, and SQLite sidecar files.
   Measured 2026-08-24: 203 MB compressed from 572 MB, in about 23 seconds.
-- It is safe against live services: `state.db` is copied with SQLite's `backup()` API, so the four systemd user units keep running.
+- It is safe against live services: `state.db` is copied with SQLite's `backup()` API, so both systemd user units keep running.
   Only **restore** requires stopping them.
 - **Never pass `-q`/`--quick`**: it snapshots only `config.yaml`, `state.db`, `.env`, auth and cron — it drops profiles, skills and `mcp-tokens/`, which are exactly the irreplaceable set.
   The pull job's 100 MiB size floor exists to catch a quick-shaped zip if this ever regresses.
@@ -491,7 +489,7 @@ Facts verified on the VM and against the upstream docs (https://hermes-agent.nou
 - Concurrent backups fail fast, never block: the wrapper's own flock exits 75, and a second `hermes backup` against hermes's internal `.backup.lock` exits 2 with "another Hermes backup is already running".
   A hung pull therefore always means the network or the VM, not lock queueing.
 
-Three pieces of state live on the VM itself and are not managed by this repo.
+Two pieces of backup configuration live on the VM outside this repo.
 This section holds their canonical copies — if you change any of them on the VM, change it here in the same sitting.
 
 The forced-command wrapper, `/home/hermes/bin/hermes-pull-wrapper.sh`, mode 0755:
@@ -547,181 +545,43 @@ restrict,command="/home/hermes/bin/hermes-pull-wrapper.sh" ssh-ed25519 AAAAC3Nza
 The public key is `op://Homelab/hermes-ssh-key/public key` (fingerprint `SHA256:YuIGosID1a0pwDM1IwBNuax5kHSSJRhwT3TQbp1xzEA`).
 `restrict` disables PTY allocation, all forwarding, `~/.ssh/rc`, and every channel type OpenSSH adds in future releases — fail closed, nothing re-enabled.
 
-The third piece is the WebUI service unit, `/home/hermes/.config/systemd/user/hermes-webui.service`.
-Its rationale is in [Hermes WebUI on the VM](#hermes-webui-on-the-vm) below; the file itself:
+### Hermes VM recovery
 
-```ini
-[Unit]
-Description=Hermes WebUI - browser/mobile client for the Hermes agent
-Documentation=https://github.com/nesquena/hermes-webui
-After=network-online.target
-Wants=network-online.target
-
-# Deliberately NOT StartLimitIntervalSec=0 (which the hermes-gateway units set).
-# A gateway should retry through long upstream outages; this service's
-# dependencies are all local, so a start that keeps failing is a bug, not
-# weather. The window is widened from the 10s default because RestartSec=5
-# spaces retries 5s apart - with a 10s window only two starts ever land inside
-# it and the limiter would never trip, leaving the unit looping in 'activating'
-# forever where nothing can see it. 5 starts / 60s trips after ~25s and parks
-# the unit in 'failed', which 'systemctl --user is-failed' reports.
-StartLimitIntervalSec=60
-StartLimitBurst=5
-
-[Service]
-Type=simple
-
-# Refuse to start on a blank password. server.py:597-603 only PRINTS a warning
-# when a non-loopback bind has no password, then serves every path with no auth
-# at all (api/auth.py:423 falls back to settings.json; api/auth.py:1078
-# short-circuits check_auth when auth is disabled). EnvironmentFile without a
-# leading '-' catches only a MISSING file; this catches the likelier failures -
-# an empty value, a whitespace value, or a misspelt key. '$$' stops systemd
-# expanding the value, so the password never reaches sh's argv.
-ExecStartPre=/bin/sh -c 'case "$${HERMES_WEBUI_PASSWORD}" in *[![:space:]]*) exit 0 ;; *) echo "hermes-webui: HERMES_WEBUI_PASSWORD is empty, blank or misspelt in /home/hermes/.hermes/webui.env - refusing to start unauthenticated" >&2 ; exit 1 ;; esac'
-
-ExecStart=/usr/bin/python3 /home/hermes/hermes-webui/server.py
-WorkingDirectory=/home/hermes/hermes-webui
-
-Environment="PATH=/home/hermes/.local/bin:/usr/local/bin:/usr/bin:/bin"
-Environment="HERMES_HOME=/home/hermes/.hermes"
-Environment="HERMES_WEBUI_AGENT_DIR=/home/hermes/.hermes/hermes-agent"
-Environment="HERMES_SUPERVISED_CHILD=1"
-UnsetEnvironment=VIRTUAL_ENV HERMES_WEBUI_PYTHON
-Environment="HERMES_WEBUI_HOST=0.0.0.0"
-Environment="HERMES_WEBUI_PORT=8787"
-Environment="HERMES_WEBUI_SECURE=1"
-Environment="HERMES_WEBUI_ALLOWED_ORIGINS=https://hermes-app.cynexia.com"
-# 30 days (upstream's default), by operator decision 2026-08-25: every request
-# to this hostname must carry the Access service token regardless, so the webui
-# session is the second wall, and a daily password re-prompt on a phone buys
-# nothing. If the service-token gate is ever weakened, shorten this again.
-Environment="HERMES_WEBUI_SESSION_TTL=2592000"
-# Pinned explicitly: the default would CREATE ~/workspace at first start. This
-# path is OUTSIDE ~/.hermes, so agent-authored files here are rebuild territory
-# and are NOT in the nightly backup zip. Deliberate - see docs/operations/homelab.md.
-Environment="HERMES_WEBUI_DEFAULT_WORKSPACE=/home/hermes/workspace"
-
-# No leading '-': the unit must refuse to start when the file is absent.
-EnvironmentFile=/home/hermes/.hermes/webui.env
-
-Restart=always
-RestartSec=5
-KillMode=mixed
-KillSignal=SIGTERM
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=default.target
-```
-
-Its `EnvironmentFile`, `/home/hermes/.hermes/webui.env`, holds one key and is mode `0600`.
-Only the key name is recorded here:
-
-```
-HERMES_WEBUI_PASSWORD=<the WebUI password>
-```
-
-That file is inside `~/.hermes`, so unlike the unit it **is** in the nightly zip and survives a rebuild the same way `.env` and `auth.json` do.
-
-### Hermes WebUI on the VM
-
-`hermes-webui` ([github.com/nesquena/hermes-webui](https://github.com/nesquena/hermes-webui)) runs on port 8787 as the `hermes-webui` systemd user unit, published at `https://hermes-app.cynexia.com` through the homelab tunnel (see [the shared tunnel](#shared-cloudflare-tunnel)).
-
-**One instance serves every profile.**
-It reads `~/.hermes/profiles/<name>` off disk and switches per client on a `hermes_profile` cookie, so every profile under that directory shares one process and clients get an in-app switcher.
-There is no second unit and no second port.
-It is a third, distinct service alongside the dashboard on 9119 and the gateways on 8642 — none of the three replaces another.
-
-**Who uses it.**
-The Hermex iOS app ([github.com/uzairansaruzi/hermex](https://github.com/uzairansaruzi/hermex)).
-The app forces https, appends no port and no path, and probes `GET /health` then `GET /api/auth/status` before login, which is why the hostname has to serve the WebUI at the root on 443.
-It streams over SSE, never websockets.
-
-**Stable WebUI activates the agent's PM runtime itself.**
-The unit starts `server.py` directly through system Python; stable v0.52.458’s native startup re-enters the selected PM Python 3.14 environment before API imports.
-Its YAML compatibility module uses PM's existing ruamel fallback, so this source deployment needs no PyYAML supplement and no WebUI venv.
-Do not persist a PM generation path in `HERMES_WEBUI_PYTHON`; the actual serving interpreter and a read-only WebUI gateway-status action are the checks.
-
-**Do not give it a venv of its own.**
-The WebUI imports `run_agent` and needs the complete agent dependency surface. HTTP health alone can remain green while chat imports fail.
-The daily alive check therefore deep-imports WebUI YAML/profile APIs and `run_agent` through the guarded PM helper; it isolates import-time settings writes.
-
-#### Updates
-
-Update core, its bundled dashboard and external WebUI together. Core uses upstream `hermes update` with implicit stable/forward-only behavior; external WebUI uses stable and its WebUI-only Update Now action.
-Follow [the application update runbook](hermes-vm.md#application-updates), including managed terminal policy mirroring and the accepted reader limitation.
-
-#### Rollback when an update breaks the app
-
-Restore matching source, environments, units and stores into **emptied destinations** using [Rollback](hermes-vm.md#rollback).
-Keep moved-aside newer trees, the private recovery archive and the reboot hold; forward-only schema/pruning changes cannot be undone by a Git reset.
+Use the [application runbook](hermes-vm.md#application-updates) for upgrades.
+For a failed upgrade, restore matching source, environments, units and stores through [Rollback](hermes-vm.md#rollback).
+The gateway serves the Webapp. The dashboard runs separately.
 
 #### What is and is not backed up
 
 Only paths under `~/.hermes` are covered by the nightly Hermes zip.
-The WebUI unit pins `HERMES_WEBUI_DEFAULT_WORKSPACE=/home/hermes/workspace`, which is **outside that backup**.
-Treat files there as expendable; put durable work in a Git remote or a profile workspace under `~/.hermes`.
 The private full recovery archive taken for maintenance is separate from the nightly zip.
 
 | Path | In the nightly zip? |
 |---|---|
-| `~/.hermes/webui/` sessions/settings and `~/.hermes/webui.env` | Yes |
 | Profile state, env/config, workspaces and durable sandbox homes under `~/.hermes` | Yes |
 | `~/.hermes/scripts/` and profile cron stores | Yes |
-| `/home/hermes/workspace` | **No; expendable WebUI default workspace** |
-| `/home/hermes/hermes-webui` | No; restore the reviewed source checkout separately |
 | `~/.config/systemd/user/` units and drop-ins | No |
 | `/etc/hermes`, apt configuration and apt timer drop-ins | No; reinstall canonical files |
 | `/var/lib/docker` images and container layers | No; durable host mounts live under `~/.hermes` |
 
 #### Rebuild step
 
-A VM rebuild does not restore this service.
-After `hermes import` (step 6 of the restore runbook), re-clone and re-create the unit:
-
-```sh
-git clone https://github.com/nesquena/hermes-webui.git /home/hermes/hermes-webui
-# Select the reviewed stable WebUI release and prove native PM imports first.
-# unit file: copy from this document
-loginctl enable-linger hermes
-systemctl --user daemon-reload
-systemctl --user enable --now hermes-webui
-```
+Install the gateway and dashboard with their upstream launchers.
+Reinstall [managed terminal policy](hermes-vm.md#7-pin-the-docker-terminal-backend) before starting either unit.
+Check every profile still has `TERMINAL_ENV=docker` in its own `.env`.
 
 **`loginctl enable-linger hermes` is not optional and is easy to miss.**
-Without it the `hermes` user manager stops when the last session ends, so all three user units die at the next reboot, which is now automatic and can happen any night at 04:45 UTC.
+Without it the `hermes` user manager stops when the last session ends, so both user units die at the next reboot, which is now automatic and can happen any night at 04:45 UTC.
 Part of the failure hides itself: the daily liveness check runs as a cron job inside `hermes-gateway`, so the thing that would push a `down` dies with everything else. uptime-kuma sees silence and that monitor stays green until its heartbeat lapses about 30 hours later.
 The existing `hermes API` HTTP monitor does catch it sooner, because the dashboard it probes is one of the units that died.
 Confirm lingering with `loginctl show-user hermes -p Linger`, which must print `Linger=yes`.
 
-`webui.env` comes back with the restored `~/.hermes`, so no password step is needed on a restore — only on a first install.
+#### Network access
 
-#### Security posture — read before "fixing" any of it
-
-- **`HERMES_WEBUI_SECURE=1` is a cookie flag, not an access control.**
-  It forces `Secure` on the session cookie because cloudflared speaks plain HTTP to the origin and the cookie would otherwise lose the flag.
-  The alternative, `HERMES_WEBUI_TRUST_FORWARDED_PROTO=1`, means trusting a header any LAN client can forge against a `0.0.0.0` bind; forcing the flag needs no trust at all.
-  `HERMES_WEBUI_TRUST_FORWARDED_HOST` and `_FOR` stay off for the same reason.
-  The visible cost is that a browser cannot log in over plain `http://hermes.cynexia.net:8787` — use the tunnel hostname.
-  Do not "fix" this.
-- **The LAN is a trusted zone here, and the WebUI password is the only control on it.**
-  `Secure` is honoured by browsers only: any script can `POST` to `http://hermes.cynexia.net:8787/api/auth/login` over plain HTTP, take the `Set-Cookie` value, and replay it, entirely outside Cloudflare Access.
-  The VM has no host firewall (`ufw` is not installed) and the dashboard and gateways already bind `0.0.0.0`, so this is the VM's established posture rather than something this service introduced — but it is the reason the blank-password guard in the unit exists, and the reason no IP-bypass policy was carried onto the Access app.
-  Firewalling 8787, 9119 and 8642 down to the cluster egress address is the obvious hardening, and is a change of its own.
-- **The WebUI password is readable by the agent it protects.**
-  It arrives as a plaintext environment variable, and the WebUI builds child processes with an unfiltered `os.environ.copy()` (`api/routes.py:1308`, `api/gateway_restart.py:99`, `api/workspace_git.py:113`) with no scrubbing.
-  Any session — including one steered by prompt injection through fetched content — can read `$HERMES_WEBUI_PASSWORD`.
-  **Treat the Cloudflare Access service token as the only gate an agent cannot forge.**
-  The hardening path is to set the password through the WebUI's own Settings page, which writes a `password_hash` into `settings.json`, and then drop the env var; the env var is what makes the *first* start safe on a `0.0.0.0` bind, so it cannot be omitted.
-- **Not every path is behind the password.**
-  `/share`, `/share/*`, `/api/share/*`, `/static/*`, the manifests and the auth endpoints are in the WebUI's public set, and `GET /api/share/<token>` returns a full shared conversation on token possession alone.
-  Under a Cloudflare Access *bypass* policy those paths would have no gate whatsoever, which is why the Access app authenticates every request instead.
-- **The Access service token is shared with `hermes.cynexia.com`.**
-  The same token (`468dc6d0-d0d6-4b98-8c07-4d002fda2df1`, value in 1Password) sits on the phone and opens the agent dashboard as well as the WebUI.
-  A lost or compromised device therefore yields both hostnames, and the response — rotating the token — also breaks the uptime-kuma monitors that carry it.
-  Plan on rotating the token and updating those monitors in the same sitting.
+The trusted LAN can reach the VM directly. Cloudflare Access protects the published hosts only.
+The dashboard uses the Uptime service token for monitoring and the shared email policy for browsers.
+The gateway Webapp accepts the email policy and requires its own sign-in.
+The retired phone credential applied only to the former chat interface.
 
 #### Restore
 
@@ -752,7 +612,7 @@ Rebuild the OS; restore the state.
 3. On the VM, stop the services first (the hermes docs require it for import):
 
    ```
-   systemctl --user stop hermes-dashboard hermes-gateway hermes-webui
+   systemctl --user stop hermes-dashboard hermes-gateway
    ```
 
 4. Import and verify (`~/.local/bin` is not on the non-login PATH):
@@ -762,10 +622,11 @@ Rebuild the OS; restore the state.
    ~/.local/bin/hermes config check
    ```
 
-5. Restart the six services and confirm the dashboard at hermes.cynexia.com.
-6. On a fresh VM rebuild: install hermes first, then run steps 2–5, then `hermes setup`.
+5. Verify the managed policy and Docker fallback in every profile before restarting the gateway and dashboard.
+   Verify both published hosts.
+6. For a fresh rebuild, install Hermes before steps 2–5 and complete `hermes setup` afterward.
    Run `loginctl enable-linger hermes` before enabling any user unit, or every one of them dies at the next reboot.
-   `hermes-webui` is a separate install that the zip does not carry — re-clone it and re-create its unit from [Hermes WebUI on the VM](#rebuild-step) before step 5 restarts it.
+   Do not restore obsolete browser services or shared upload mounts from older backups.
    The daily liveness check and `unattended-upgrades` are a separate install as well — [hermes-vm.md](hermes-vm.md#installing-or-reinstalling).
 7. Delete every operator-side copy: `./hermes-restore.zip`, the `./restore/` tree if step 1 used B2, and `~/hermes-restore.zip` on the VM.
 

@@ -235,7 +235,7 @@ Each exact candidate passed the native safe scan before its individual native up
 Since plugin 1.2.3, the implicit `observation_scopes` default is `shared` rather than `combined`, allowing consolidation across sessions within each bank while preserving lineage tags on facts; the estate accepts this fix without pinning the old default.
 Client and server still move independently. The backend remains floating under keel and its existing backup/canary policy is unchanged.
 
-Update core, bundled dashboard, external stable WebUI and plugins together using [the Hermes runbook](hermes-vm.md#application-updates).
+Update core, bundled dashboard, gateway Webapp and plugins together using [the Hermes runbook](hermes-vm.md#application-updates).
 After restart, authenticate to the **actual** dashboard Memory and Plugins hub panels: require ready/available/configured and enabled for each of the three profiles, then read existing expected-bank memory without printing content.
 Record an empty bank as empty; do not retain a probe to populate it.
 A successful helper in a fresh interpreter does not establish that the running dashboard loaded the client.
@@ -330,7 +330,7 @@ Rotating means:
 1. Generate a new value and update **both** vault items in the table above.
    Updating one splits the key, and the side that was missed stops authenticating at its next restart.
 2. `make apply-homelab`, then `kubectl -n hindsight rollout restart deploy/hindsight` — a Secret change does not restart a Pod on its own.
-3. **Restart the shared gateway on VM 103** — `hermes-gateway`; restart dashboard and WebUI when their provider state also needs refreshing.
+3. **Restart the shared gateway on VM 103** — `hermes-gateway`; restart the dashboard when its provider state also needs refreshing.
    The provider resolves the reference once, at process start, so a running gateway keeps presenting the old key indefinitely.
    The key is in no file on the VM, so there is nothing to edit.
 4. **Confirm the outcome, not the inputs.**
@@ -513,7 +513,7 @@ From August 23 to August 27, 2026 the `default` profile's memory writes all retu
 
 Nothing detected it, and that gap is the part worth keeping: the canary authenticates with the cluster's own copy of the tenant key and passed throughout, a chat turn returns 200 because the write is on a background path the response does not wait for, and `/health` checks database connectivity rather than auth validity.
 **A profile that has retained nothing looks identical to a healthy one from every check in this estate.**
-A gateway journal search would have caught it; the WebUI update flow adds no estate-specific memory-write verification.
+A gateway journal search would have caught it.
 Inspect the affected gateway's journal when client writes fail despite a healthy canary:
 
 ```sh

@@ -150,8 +150,7 @@ Neither notice reports a Home Assistant action or fault.
 
 A home channel also supplies the destination for a bare email `send_message` target, including messages sent from another platform.
 Cron can use it for bare-platform delivery, broadcast delivery, or `origin` delivery without a saved origin.
-All Hal cron records specify delivery: script jobs use `local`, and weekly audit `ea2df3246202` uses its explicit WebUI origin.
-None gains email delivery from this home setting; the audit's existing WebUI delivery failure remains recorded in [the VM runbook](hermes-vm.md#hals-own-script-cron-jobs).
+At retirement, the weekly audit `ea2df3246202` still targeted an unavailable browser origin. Morning job `e6a2fb6484b8` used local delivery. Hal owns these settings. Check the live cron records before diagnosing delivery.
 Reply-created timed-restart jobs also specify `deliver=local`.
 
 Hal understands requests to ignore a device, ignore an integration's error, snooze/ignore an update, remove a rule, list current rules, install an update, reload an integration or restart HA now or at a stated time.
