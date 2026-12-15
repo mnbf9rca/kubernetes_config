@@ -89,13 +89,13 @@ The native concurrent-create race is accepted: it can cost one duplicate card.
 
 Hal connects to Home Assistant’s native MCP server at `https://homeassistant.cynexia.net/api/mcp`, including Spook’s tools.
 Keep the server name `HA-MCP` exactly as written because the write hook matches it case-sensitively.
-Hermes resolves the [shared bearer token](hermes-vm.md#the-former-home-assistant-event-feed-on-hal) at runtime.
+Hermes resolves the [shared bearer token](hermes-vm.md#hals-home-assistant-connection) at runtime.
 Hal uses native HA-MCP writes on explicit authenticated email replies and for updates on its standing allowlist under each entry's conditions.
 The usual install, reload and restart services are examples, not a whitelist.
 The persona's standing allowlist permission applies inside every daily update-assessment card despite its read-only text; no host policy classifies installs as authorized.
 The separate Hermes Home Assistant plugin stays disabled and `HASS_TOKEN` stays unset.
 Only the host runner resolves `daily_check.runner_secrets.onepassword.env` into a private credential mapping.
-`HAL_DAILY_RUNNER_HASS_URL` and `HAL_DAILY_RUNNER_HASS_TOKEN` do not enter child-process environments.
+The runner keeps its variable names private. Hal’s mail MCP process inherits the same token as `HAL_HA_MCP_TOKEN`.
 The runner limits itself to a fixed set of reads even though its token also permits writes.
 
 Hal retains a writable scripts identity bind, an existing trust boundary rather than a read-only host sandbox.
@@ -197,7 +197,7 @@ A qualifying pending release needs no second install request when Hal is told to
 The existing morning script reports logged installations under Done for you; a hold reason appears in the assessment email or Hal's reply, not again in morning reminders.
 Autonomous fixes (Tier B) and all other automatic installations remain deferred.
 Hal never edits configuration files or deletes devices, entities, integrations or files.
-The native HA plugin remains disabled; the deterministic morning runner retains its read-only command set and runner-only credential reference.
+The native HA plugin stays disabled. The morning runner still performs only reads.
 
 ## Diagnostics and the Kuma heartbeat
 
@@ -260,7 +260,7 @@ PYTHON
 The upstream launcher selects and leases the installed PM runtime without pinning a store generation.
 The legacy `/home/hermes/.hermes/hermes-agent/venv/bin/python` can still point to the bootstrap interpreter and lack current dependencies.
 Trial collects real HA reads and sends once with exactly one `[trial] ` subject prefix.
-It uses the runner-only credential references and reads saved cutoffs and advice, but writes no state, creates no cards and pushes no heartbeat.
+It uses the runner’s private mapping and reads saved cutoffs and advice, but writes no state, creates no cards and pushes no heartbeat.
 It takes no production lock, so it does not contend with the scheduled morning runner.
 Trial omits board-generated three-day reminders and “Hal looked at this” annotations, because it does not ensure cards.
 After today's accepted morning run, it reads automation runs only after that run's collection cutoff, near 09:00.
@@ -287,7 +287,7 @@ The morning runner imports hal_reply_actions.py afresh, so its two-line diagnost
 Changed plugin code can require a gateway reload; replacing tests or documentation does not.
 Restoring the native HA plugin, token mappings or deleted producer is not an ordinary code rollback.
 Private profile configuration and Hal's learned changes absent from snapshots are not recoverable from repository history.
-Runner-only credentials must remain outside agent and worker environments.
+Keep the runner’s private mapping separate from Hal’s profile mapping. Both resolve the same HA token.
 
 ## What this check does not watch
 
