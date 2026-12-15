@@ -362,7 +362,7 @@ def scan_text(path, lines, denied):
         function defined ABOVE a later assignment is judged before that
         assignment taints the name. An exit handler is the shape that hits
         this: hermes-vm/scripts/hermes-app-alive.sh defines `on_exit` above
-        `main` and emits its whole report body from there, while `WEBUI_HTTP`
+        `main` and emits its whole report body from there, while `WEBAPP_HTTP`
         is assigned from a command substitution further down, inside `main`.
         That emit is never inspected against that taint.
 

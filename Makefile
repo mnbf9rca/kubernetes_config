@@ -419,7 +419,7 @@ check-renovate-scope-vps:
 # checked nothing, but the ping-body guard on the next line hard-fails if
 # hermes-app-alive.sh goes missing (it is in that guard's REQUIRED_TARGETS), so
 # the tree cannot silently move out from under this target. The operator updates
-# core with the upstream updater and hermes-webui on stable; see
+# core with the upstream stable updater; see
 # docs/operations/hermes-vm.md.
 # The update wrapper that used to live beside the alive check, along with its
 # two test harnesses, its systemd unit and its root-owned entry point, was
@@ -435,6 +435,7 @@ check-renovate-scope-vps:
 check-vm-scripts:
 	@shellcheck -s sh hermes-vm/scripts/*.sh nut-pi/scripts/*.sh
 	@scripts/check-ping-bodies.py hermes-vm nut-pi
+	@python3 hermes-vm/scripts/test_hermes_app_alive.py
 	@python3 nut-pi/scripts/test_hc_mail.py
 	@echo "OK: Hermes and NUT Pi scripts lint clean and ping-body safe"
 

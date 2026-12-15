@@ -2,12 +2,12 @@
 
 VM 103 (`hermes.cynexia.net`) runs the Hermes agent.
 Its multiplexed gateway serves four messaging profiles and the Webapp.
-Separate processes serve the dashboard and the WebUI used by the Hermex iOS app.
+A separate process serves the bundled dashboard.
 It is not a Kubernetes cluster, so none of this repository's cluster machinery reaches it.
 What it has instead lives in `hermes-vm/`: a daily liveness check, a weekly docker-sandbox refresh, a hand-run helper that finishes a new profile's docker setup, the Hal morning runner and publication plugins, the reviewer persona/plugin and closed-report sweep, the managed-scope Hermes config and the `unattended-upgrades` configuration.
 
 This page covers that machinery — how to read it, how to install it — and the VM facts that keep being rediscovered.
-Update core, its bundled dashboard, external hermes-webui and plugins together using [Application updates](#application-updates).
+Update core, its bundled dashboard, gateway Webapp and plugins together using [Application updates](#application-updates).
 There is no update timer or update-estate step.
 
 The canonical copy of every file named here is in `hermes-vm/`.
@@ -23,14 +23,13 @@ The `hal` profile also carries four agent-authored systemd timers that this repo
 
 ## Application updates
 
-“Update Hermes” includes **core, the bundled dashboard, external hermes-webui and plugins**.
+“Update Hermes” includes **core, the bundled dashboard, gateway Webapp and plugins**.
 Use the upstream `hermes update` route for core; keep its official-install **implicit stable** default.
 An official install ahead of stable waits for a later release instead of rolling back.
 Do not set an explicit stable channel or advance core with `git pull`.
-Update external WebUI on **stable**; its **Update Now** is WebUI-only and `ignore_agent_updates: true` hides agent offers.
 There is no scheduled application updater.
 
-Read every intervening stable release note for core and WebUI before opening the window.
+Read every intervening stable core release note before opening the window.
 Compare changed defaults, migrations, dependencies and deprecated options with this VM's saved and effective configuration.
 Escalate configuration, credential, mount or profile-behaviour changes before applying them.
 [Core v0.22.3](https://github.com/NousResearch/hermes-agent/releases/tag/v0.22.3) changed `sessions.auto_prune` from true to false by default, so a missing key changes effective behaviour.
@@ -38,7 +37,7 @@ The October 30 maintenance explicitly retained `sessions.auto_prune: true` with 
 The October 15 record below describes the earlier enabled default.
 
 1. Prepare the window.
-   1. Record both source commits, the actual install stamp and each non-bundled plugin's version/source pin in every profile where it is installed.
+   1. Record the core commit, install stamp and each installed plugin’s version and source pin per profile.
    2. Record PM state, pending state and unit enablement.
    3. Set `HERMES_DISABLE_LAZY_INSTALLS=1` for preparatory Hermes commands.
    An ordinary worker command can complete a pending update without the operator.
@@ -47,7 +46,7 @@ The October 15 record below describes the earlier enabled default.
    2. Verify the effective setting with `apt-config dump`.
    3. Retain the hold through verification and any controlled reboot.
 3. Quiesce writers.
-   1. Stop and disable the shared gateway, dashboard and WebUI.
+   1. Stop and disable the shared gateway and dashboard.
    2. Stop the four hal observer timers without changing enablement.
    3. Require their observer services to be inactive.
    4. Inspect user/system `hermes-worker-*` scopes with root visibility.
@@ -55,7 +54,7 @@ The October 15 record below describes the earlier enabled default.
    6. Check sandbox background tasks separately.
 4. Create recovery.
    1. Stream the stopped-state archive to a private off-host 0700 directory.
-   2. Include `~/.hermes`, `~/hermes-webui`, units/drop-ins, launchers, interpreter targets, `/etc/hermes` and every unit EnvironmentFile.
+   2. Include `~/.hermes`, units/drop-ins, launchers, interpreter targets, `/etc/hermes` and every unit EnvironmentFile.
    3. Require archive mode 0600.
    4. Verify gzip, tar and copied SQLite stores.
    5. Remove the disposable plaintext extraction.
@@ -67,20 +66,17 @@ The October 15 record below describes the earlier enabled default.
    Preserve both paths until this work is complete; never `git clean` them.
 6. Update the application.
    1. Review core's proposed source target.
-   2. Update external WebUI on stable.
-   3. Update core through its upstream updater.
-   4. Preserve profile `op://` references, mail pins, client selections and bank identities.
-   For a stopped WebUI source update, require a clean tracked tree and verified tag before fast-forwarding.
-   Keep it stopped until the runtime gates pass.
+   2. Update core through its upstream updater.
+   3. Preserve profile `op://` references, mail pins, client selections and bank identities.
    Do not reinstall the Hindsight backend.
-   5. After core and WebUI, run `hermes plugins list --plain` for default and each profile (`hermes -p <profile> plugins list --plain`).
+   4. After updating core, run `hermes plugins list --plain` for default and each named profile.
    Bundled plugins move with core; inspect every non-bundled plugin's installed and offered version/source pin.
    Read its upstream changes against the affected profiles' configuration before proceeding; escalate configuration, credentials, mounts or profile-behaviour changes first.
-   6. Update every non-bundled plugin through `hermes plugins update <name>` in each home where it is separately installed, using `-p <profile>` for named profiles.
+   5. Update every non-bundled plugin through `hermes plugins update <name>` in each home where it is separately installed, using `-p <profile>` for named profiles.
    Accept only the native scanner's **safe** verdict; stop and escalate **caution** or **dangerous**, without `--force`, confirmation or a scan bypass.
    Catalogue updates can silently accept caution on reviewed pins: first stage the exact offered pin with the updater's user-file carry rules and run `hermes_cli.plugins_install_scan.scan_plugin(plugin_dir, source="", reviewed=())` in the selected PM runtime (`tools.plugin_guard` is its forwarding shim), requiring safe before invoking the updater.
    Record the scan verdict and resulting version/pin for every copy; do not treat the updater's exit status alone as scan evidence.
-   7. Follow upstream's plugin activation/restart guidance, then verify every affected profile and the feature each plugin serves after the coherent runtime starts.
+   6. Follow upstream's plugin activation/restart guidance, then verify every affected profile and the feature each plugin serves after the coherent runtime starts.
    For Hindsight this means the actual dashboard panels/hubs, existing expected-bank reads and scheduled backend canary in step 11.
 7. Gate completion.
    1. Require a matching built install stamp without `adoptedAt`.
@@ -95,28 +91,14 @@ The October 15 record below describes the earlier enabled default.
    1. Run the setup helper with `--policy-only` for default and every profile directory.
    2. Require its actual `build_profile_terminal_scope` assertions to pass.
    3. Preserve profile mounts and secret references.
-   The helper copies three managed policy keys and the selected profile image into YAML and `.env`.
-   The `.env` values survive bulk saves stripping managed YAML keys; `config get` alone misses this gap.
+   Confirm the profile image and Docker restore fallback survive bulk configuration saves.
 9. Start the coherent runtime.
    1. Let upstream maintain the PM-aware gateway launcher and multiplex topology.
-   2. Configure WebUI's direct `server.py` start as described below.
-   3. Restart the shared gateway when the updater has not already done so.
-   4. Restart the dashboard explicitly.
-   5. Restart external WebUI explicitly.
-   6. Require the serving WebUI process on store Python 3.14.
-   7. Exercise one authenticated read-only WebUI gateway-status action.
-   Keep WebUI authentication, ports and unrelated settings.
-   Remove `VIRTUAL_ENV`, persisted `HERMES_WEBUI_PYTHON` and the legacy venv PATH prefix.
-   Use `ExecStart=/usr/bin/python3 /home/hermes/hermes-webui/server.py`.
-   Use base PATH `/home/hermes/.local/bin:/usr/local/bin:/usr/bin:/bin`.
-   Set `HERMES_WEBUI_AGENT_DIR` and `HERMES_SUPERVISED_CHILD=1`.
-   Upstream `server.py` re-enters PM itself.
-10. Check deep imports.
-    1. Run `/usr/bin/python3 /home/hermes/.hermes/scripts/hermes-webui-runtime.py --check-import` from `/`.
-    2. Require successful WebUI YAML/profile API and `run_agent` imports.
-    The helper guards lazy completion and uses disposable WebUI state.
-    It serves nothing.
-    Stable WebUI's ruamel fallback needs no PyYAML supplement when this gate passes.
+   2. Restart the shared gateway if the updater did not already do so.
+   3. Restart the dashboard explicitly.
+10. Check the agent runtime.
+    Run `/usr/bin/python3 /home/hermes/.hermes/scripts/hermes-agent-runtime.py` from `/`.
+    It imports `run_agent` through the current PM launcher with lazy installs disabled.
 11. Verify profiles.
     1. Authenticate to the actual dashboard using `op://hermes/hermes-dashboard/password` inside the verification process.
     2. Require ready/available/configured Hindsight on default, emh and hal Memory panels.
@@ -128,11 +110,11 @@ The October 15 record below describes the earlier enabled default.
     Never print passwords, cookies or memory text.
     Do not repeat diagnostic memory writes or create backend Jobs.
 12. Verify serving topology.
-    1. Require three enabled/active units.
+    1. Require both hermes-gateway and hermes-dashboard enabled and active.
     2. Confirm four messaging profiles connected once using profile connection logs.
     3. Require safer_web_reader and security_reviewer to remain worker-only.
-    4. Check WebUI health.
-    5. Exercise one normal authenticated emh WebUI diagnostic chat using the read-only health-data help tool.
+    4. Require HTTP 200 without redirects from `http://127.0.0.1:9120/api/health`.
+    5. Exercise an authenticated emh Webapp chat using the read-only health-data help tool.
     6. Run authenticated dashboard MCP tests for Health-data and HA-MCP.
     7. Require the health-data help tool and `system_health__get_system_info` in their returned lists.
     8. Restore observer timers to their previous active/enabled states.
@@ -149,8 +131,8 @@ The October 15 record below describes the earlier enabled default.
     4. Preserve cron IDs, schedules, model pins and delivery.
     5. Require the alive job to be enabled and no_agent.
     6. Queue it with `cron.jobs.trigger_job('36f76a55200c')`.
-    7. Require its gateway-owned run and uptime-kuma's `verdict=ok units=3/3 webui_http=200`.
-    Keep shared attachments until the deployed per-profile-upload fix is independently proven.
+    7. Require its gateway-owned run and uptime-kuma's `verdict=ok units=2/2 webapp_http=200`.
+    Test an upload through the Webapp and read it in a sandbox.
     CLI `cron run` can use a different secret environment.
 14. Close the window.
     1. Verify the [reader tool surface](safer-web-reader.md#verification-record) with a dispatched public diagnostic.
@@ -163,11 +145,11 @@ The October 15 record below describes the earlier enabled default.
     Keep the hold if a required gate fails.
     Do not patch core or weaken the broker.
 
-If a future release fails specifically for missing PyYAML, record the failure first.
-Ruling 4 permits ordinary `uv pip install` of `pyyaml==6.0.3` into the current PM generation when PM tolerates it.
-Use a WebUI-owned target directory only when PM polices installed contents.
-Use no hand-rolled extraction or core lock edits.
-Recheck the existing import-failed gate after every generation change.
+### Retirement record · 15 December 2026
+
+The gateway Webapp replaced the external WebUI. Its old conversations were not migrated.
+The old hostname, Access app, dedicated phone credential, service and shared upload directory were retired together.
+The dashboard kept its separate Uptime policy. Older completion records below describe their deployment dates only.
 
 ### Completion record: December 12, 2026
 
@@ -234,7 +216,7 @@ The built stamp matches core, completion is clear, and both native owed-restart 
 No local core patch, PyYAML supplement or backend migration was needed.
 
 The managed file now pins only Docker backend, host UID and `/workspace`.
-Core honours that layer; external WebUI still needs the helper's profile mirrors.
+At that release the separate browser process still relied on profile copies.
 The five ordinary profiles keep desktop, and `security_reviewer` keeps its explicit stable scanner image.
 Both runtime readers agree on every image and existing mount.
 HAL already had its read-only reviewer-report bind before this window.
@@ -271,7 +253,7 @@ Kuma received the gateway-owned `verdict=ok units=3/3 webui_http=200` heartbeat 
 The private stopped-state recovery archive remains under `/Users/rob/Downloads/hermes-recovery-20261109.NVJxrm/`, mode 0600 in a 0700 directory.
 Its SHA256 is `c151a16c711641a9657d987e5c2051b529498fe9d67dbaa1f3dc413cd640ff47`.
 Gzip/tar integrity and all 54 copied SQLite databases passed; disposable plaintext verification copies were removed.
-The known stable-WebUI memory-binding race remains accepted by the operator; these point-in-time reads do not prove it absent.
+Those point-in-time reads did not exclude the historical browser memory-binding race.
 The four observer timers were restored active/enabled, and no reboot was owed.
 Effective reboot policy is true, WithUsers true, at 04:45.
 
@@ -329,14 +311,6 @@ The native CLI disabled `platforms/teams` and `platforms/google_chat` in all fiv
 The remaining user plugin, `safer-reader-broker`, passed `hermes plugins doctor --ci` with runtime discovery, parsing, import and registration clean.
 All four gateways were restarted; all six user units were active and the WebUI `/health` returned HTTP 200.
 
-### Attachments stopgap removal condition
-
-The `default`, `emh`, `hal` and `web_watcher` sandboxes retain the read-only `/home/hermes/.hermes/webui/attachments` mount until the installed WebUI fixes [#6939](https://github.com/nesquena/hermes-webui/issues/6939), proposed in [#7022](https://github.com/nesquena/hermes-webui/pull/7022).
-The removal condition is that uploads use the profile's own `cache/documents/webui-attachments/<session>/` directory and work through its existing mount.
-Remove the shared mount from those profiles, the sandbox table below, and `hermes-vm/scripts/hermes-profile-docker-setup.sh` when that condition holds.
-Keep every other profile mount.
-Restart the shared gateway and WebUI after removing the shared mount.
-
 ## Rollback
 
 Restore a matching stopped-state archive: source, PM generations/interpreter targets, launchers, configs, clients, units/drop-ins, stores and WALs together.
@@ -352,7 +326,7 @@ Do not erase ledgers, restore only Git, shrink disks, or roll back remote Hindsi
 
 ## Topology: what runs where
 
-Verified live on October 15, 2026. Profiles own their personas, secrets, mailboxes, memories and sessions; the **single gateway** serves all six profile contexts.
+Each profile owns its persona, secrets, mailboxes, memories and sessions. The shared gateway serves all six profile contexts.
 Four profiles receive messages: default, emh, hal and web_watcher. safer_web_reader and security_reviewer are worker-only. The reader retains its broker boundary; the reviewer is advisory and has its own image and named board.
 
 ### The processes
@@ -362,17 +336,16 @@ Four profiles receive messages: default, emh, hal and web_watcher. safer_web_rea
 | `hermes-gateway` | Multiplexed messaging, cron, dispatcher and profile owners |8642 API|
 | `hermes-gateway` Webapp listener | Browser-hosted Desktop |9120|
 | `hermes-dashboard` | Profile administration and Memory/Plugins panels |9119|
-| `hermes-webui` | External browser/Hermex chat runtime, serving all profiles |8787|
 
-The homelab cloudflared tunnel publishes dashboard `hermes.cynexia.com`, WebUI `hermes-app.cynexia.com` and Webapp `hermes-web.cynexia.com`, behind Cloudflare Access.
-Ports 8642, 9119, 8787 and 9120 also answer on the trusted LAN; the VM has no host firewall.
+The homelab tunnel publishes the dashboard at `hermes.cynexia.com` and Webapp at `hermes-web.cynexia.com` behind Cloudflare Access.
+Ports 8642, 9119 and 9120 also answer on the trusted LAN. The VM has no host firewall.
 Webapp uses `webapp.host: 0.0.0.0` and `webapp.public_url: https://hermes-web.cynexia.com`, with `enabled: true` and default port 9120.
 Its public URL declares the trusted browser host/origin and sign-in callback; the non-loopback listener requires its own sign-in.
 The separate self-hosted Access application `hermes-web` permits only `allow_cynexia_com`, with a 24-hour session.
-The existing dashboard and Hermex/WebUI Access applications retain their own policies.
-The proxied CNAME targets the existing homelab tunnel; Homepage lists the Webapp beside the two other Hermes surfaces.
+The dashboard retains the shared email policy and its Uptime service policy.
+Each proxied CNAME targets the homelab tunnel. Homepage lists both services.
 The published Access gate is separate from each application's authentication.
-The three enabled user units run under lingering and use upstream PM Python 3.14. Their former three secondary gateway unit files were removed by upstream migration.
+Lingering keeps the two user units running under the upstream PM runtime.
 The four `hal-ha-observer-{analyze,health,inventory,logbook}.timer` units are agent-authored, outside repository management, and were restored active/enabled. Their pre-existing failures were not repaired; their legacy interpreter needs separate investigation before any change that could write profile stores.
 
 ### The state tree
@@ -383,7 +356,7 @@ The four `hal-ha-observer-{analyze,health,inventory,logbook}.timer` units are ag
   config.yaml  .env  auth.json   default profile: settings, environment, provider tokens
   shared/nous_auth.json          provider tokens, shared by every profile on purpose
   scripts/                       cron scripts and the guarded deep-import helper
-  webui/attachments/             WebUI chat uploads: ONE directory for all profiles
+  attachments/                   files attached to the default profile’s sessions
   sandboxes/docker/<task-id>/home   each sandbox's writable /root
   workspace/                     the default profile's sandbox /workspace
   profiles/
@@ -408,17 +381,8 @@ The email adapter records the failure but does not publish `connected` after rec
 A later `IMAP reconnect test passed` line in `/home/hermes/.hermes/profiles/<profile>/logs/gateway.log` confirms mailbox reconnection; the subsequent `email reconnected` line confirms the platform has reconnected.
 The known recurring IMAP `UNEXPECTED_MESSAGE` error usually recovers in about a second and needs no action.
 
-The **WebUI is a separate runtime that also supports gateway-backed chats.**
-`hermes-webui` is a separate repository and process, using the agent's selected PM environment.
-Its local chat path imports `run_agent` and starts its own model calls and MCP servers.
-Its gateway chat path uses the shared gateway's sessions instead.
-One WebUI unit serves all six profiles with request-scoped profile selection.
-Restart both runtimes after core or dependency changes; a gateway restart alone leaves WebUI's imported modules unchanged.
-
-Stable v0.52.544 has a known [cross-profile memory-binding race](https://github.com/nesquena/hermes-webui/issues/8517).
-The [merged fix](https://github.com/nesquena/hermes-webui/pull/8585) is outside that stable tag.
-The operator retained stable for this maintenance; no wrong-bank event on this VM is claimed.
-Passing a bank read at one point does not prove the race absent.
+The **Webapp** is the gateway’s browser interface. Restarting the gateway refreshes this listener too.
+Check authenticated profile replies separately from HTTP health.
 
 ### emh fitness and nutrition skill
 
@@ -471,16 +435,14 @@ The installed skill remains byte-identical to upstream; no local patch was added
 
 ### What is shared and what is per profile
 
-Shared: the checkout and PM tool store, the host, the docker daemon and its sandboxes, the WebUI attachments directory, and the provider credentials.
+Shared: the checkout and PM tool store, the host, the docker daemon and its sandboxes, and the provider credentials.
 Per profile: `config.yaml`, `.env`, `auth.json`, workspace, logs, sessions, memories, skills and cron store.
 The rule for reading any path is that a profile is just a different `HERMES_HOME`, which is the contract set out in [homelab.md](homelab.md#hermes-vm-configuration-layout-and-secrets).
 
 Two consequences have already cost time, and both come from sharing.
 
-**Secret names collide inside the WebUI.**
-One process serves six profiles, so a `${VAR}` placeholder that more than one profile declares can resolve to another profile's value.
-On September 6, 2026 an `emh` WebUI chat was handed the default profile's mailbox password.
-The fix — a per-profile prefix on every name — is [step 5 of Creating a profile](#5-secrets-if-the-profile-needs-any), and the defect is [hermes-agent issue 2](https://github.com/mnbf9rca/hermes-agent/issues/2).
+**Keep secret names unique across the shared gateway.**
+Use [per-profile prefixes](#5-secrets-if-the-profile-needs-any) so environment fallback cannot select another mailbox.
 
 **Profiles invalidate each other's model login.**
 Profiles that select `model.provider: openai-codex` share the grant in `~/.hermes/auth.json`: each profile's own `auth.json` is empty of providers and falls back to the root file.
@@ -516,17 +478,17 @@ The monitor's heartbeat is 24 hours with one retry at 6 hours, so **a missing he
 | `verdict=` | What it means | First thing to do |
 |---|---|---|
 | `units-down` | Not every hermes user unit is active. `units=<active>/<expected>` carries both counts, and the expected one is derived from the `UNITS` list in the script, so it follows the list rather than a number written down here | `systemctl --user status` each unit in that list. If none are up, check `loginctl show-user hermes -p Linger` first |
-| `import-failed` | The selected PM runtime cannot import WebUI YAML/profile APIs and `run_agent`. **This is the silent failure the whole design exists for**: every unit is still active and `/health` still answers `status: ok`, while the iOS app answers `AIAgent not available` | Read [homelab.md, "Do not give it a venv of its own"](homelab.md#hermes-webui-on-the-vm), then use [Rollback](#rollback). The Python traceback in the journal names which import failed |
-| `webui-unreachable` | The WebUI's own `/health` did not answer 2xx. `webui_http=` carries the status; `000` means no connection | `journalctl --user -u hermes-webui`. Note the unit's `StartLimitIntervalSec=60`/`StartLimitBurst=5` parking behaviour — a repeatedly failing start parks in `failed` rather than looping invisibly |
+| `import-failed` | The selected PM runtime cannot import `run_agent`. | Read the traceback in the gateway journal. Repeat the guarded runtime check from step 10. |
+| `webapp-unreachable` | The gateway listener failed to return HTTP 200. `webapp_http=000` means connection failure. | Check `journalctl --user -u hermes-gateway` and the Webapp listener configuration on port 9120. |
 | **No beat at all** | The VM is off, the user manager is not running, lingering was lost, `hermes-gateway` is down, the cron job was deleted from the agent's store, the push token stopped being injected, or the Cloudflare Access bypass on `/api/push/*` was removed | `journalctl --user -u hermes-gateway` carries the run and its stderr — every one of those fails loudly there. Then `hermes cron list`, then the bypass. **A bypass regression turns every push monitor in the estate red at once, which is the tell** |
 
-**The push token is injected, never stored on this VM.** hermes's own 1Password secrets provider resolves `HERMES_APP_ALIVE_PUSH_TOKEN` from the default profile's `secrets.onepassword.env` at gateway start, the cron subprocess inherits it, and the script assembles the push URL from it in memory.
+**The job inherits its token.** The 1Password provider resolves `HERMES_APP_ALIVE_PUSH_TOKEN` from the default profile's `secrets.onepassword.env` at gateway start, the cron subprocess inherits it, and the script assembles the push URL from it in memory.
 A missing or empty variable fails the run at its first line — loudly, on stderr, before anything else happens.
 **That cannot push a false `down`**: with no token there is nowhere to push at all, so uptime-kuma sees silence and reports it on its own heartbeat.
 
 **A daily line of Python import noise in the journal is normal, not a fault.**
 The check deliberately does not discard the interpreter's stderr, because the traceback names which import failed and that is the whole answer to "what broke".
-The traceback goes to the journal and never near the pushed message, which carries only `verdict=`, `units=` and `webui_http=`.
+The traceback goes to the journal and never near the pushed message, which carries only `verdict=`, `units=` and `webapp_http=`.
 
 ## Installing or reinstalling
 
@@ -553,7 +515,7 @@ It shellchecks all shell scripts under `hermes-vm/scripts/` — `hermes-app-aliv
 Install the shell script and its Python deep-import helper; the other copies are the refresh script in [step 6](#6-install-the-sandbox-refresh-job) and the profile helper in [step 7](#7-pin-the-docker-terminal-backend).
 
 ```sh
-scp hermes-vm/scripts/hermes-app-alive.sh hermes-vm/scripts/hermes-webui-runtime.py \
+scp hermes-vm/scripts/hermes-app-alive.sh hermes-vm/scripts/hermes-agent-runtime.py \
   hermes@hermes.cynexia.net:/home/hermes/.hermes/scripts/
 ssh hermes@hermes.cynexia.net 'chmod 0755 /home/hermes/.hermes/scripts/hermes-app-alive.sh'
 ```
@@ -710,36 +672,19 @@ scp hermes-vm/scripts/hermes-profile-docker-setup.sh \
 ssh hermes@hermes.cynexia.net 'chmod 0755 /home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh'
 ```
 
-### Managed-scope gap at 5575a08
+### Managed scope and restore fallback
 
-Managed scope is **still an upstream feature**, not deprecated in favour of per-profile config.
-The installed [user guide](https://github.com/NousResearch/hermes-agent/blob/5575a0859d6278bfcef79c28189a24594952efd3/website/docs/user-guide/managed-scope.md) documents `/etc/hermes/config.yaml`, leaf precedence and CLI write refusal; [managed_scope.py](https://github.com/NousResearch/hermes-agent/blob/5575a0859d6278bfcef79c28189a24594952efd3/hermes_cli/managed_scope.py) implements it.
-The reviewed v0.21.x/v0.22.0 release notes contain no managed-scope deprecation notice.
-However, [build_profile_terminal_scope](https://github.com/NousResearch/hermes-agent/blob/5575a0859d6278bfcef79c28189a24594952efd3/tools/terminal_scope.py#L114) reads defaults, profile env and raw profile YAML without the managed layer.
-We observed a fresh emh container using the old image while `hermes config get` correctly reported desktop.
-
-Core v0.23.0 fixes this gap: `build_profile_terminal_scope` now applies managed scope.
-External WebUI v0.52.544 still reads profile YAML and env without that layer, so the setup helper mirrors the three managed keys there.
-`/etc/hermes/config.yaml` pins only backend, run-as-host-user and cwd.
-Its image leaf is deliberately absent: a managed desktop pin would override the reviewer's explicit image in the corrected core scope.
-The helper selects profile YAML image, then profile env, then the upstream desktop default, and asserts actual scope parity.
-It preserves unrelated config/comments and mounts.
-After a managed policy change, run it with `--policy-only` for **default and every directory under profiles/**; isolated workers must use that mode to avoid shared attachment mounts.
-A new trusted profile can use the ordinary helper to copy policy and add its standard mounts together.
-Bulk config saves strip managed leaves from profile YAML. The corresponding `TERMINAL_ENV`, `TERMINAL_DOCKER_IMAGE`, `TERMINAL_DOCKER_RUN_AS_HOST_USER` and `TERMINAL_CWD` values in each `.env` survive, keeping the selected Docker image and backend.
-The helper preserves unrelated env entries and asserts actual scope parity.
-The PM regression fixture applies upstream’s real managed-key stripping and proves the selected image survives, including a YAML image winning a stale env image.
-These copies remain necessary until external WebUI's actual runtime reader also applies managed scope for every profile.
-Core's fix alone does not meet that removal condition.
-Do not file or draft an upstream bug report for this gap (operator ruling).
+The installed `/etc/hermes/config.yaml` pins Docker, host UID and `/workspace` in every profile.
+Core applies these settings after the profile YAML and environment.
+The nightly backup excludes `/etc`. Keep `TERMINAL_ENV=docker` in **every** profile so an incomplete restore cannot silently select the host terminal.
+Before admitting work, reinstall the managed file and run the setup helper with `--policy-only` in every home.
+It verifies effective scope and preserves each image, including the reviewer’s signed image, without adding mounts.
 
 **The repository copy is the only durable record.**
 The nightly `hermes backup` zip covers `~/.hermes` and nothing under `/etc`, and `hermes update` never touches `/etc` either, so this file survives a rebuild only by being copied back from `hermes-vm/etc/hermes/config.yaml`.
 It follows the same pattern as the apt configuration in [step 8](#8-install-unattended-upgrades): repository is the source, the VM holds an installed copy.
 
-**`terminal.docker_volumes` is deliberately not pinned**, because it names per-profile paths and because only some profiles get the shared attachments mount.
-The helper writes those for one profile, and [Creating a profile](#creating-a-profile) is where it is used; the three entries it writes are in [The docker terminal sandboxes](#the-docker-terminal-sandboxes).
-
+Keep volume lists per profile. See [Docker mounts](#the-docker-terminal-sandboxes).
 
 ### 8. Install `unattended-upgrades`
 
@@ -824,7 +769,7 @@ Every one of them fails silently if it is wrong.
 
 7. **The token actually reaches the gateway-owned script.**
    Check the existing job is enabled and no_agent, then call selected-runtime `cron.jobs.trigger_job('36f76a55200c')`.
-   Read its gateway-owned result and the existing uptime-kuma heartbeat; require `verdict=ok units=3/3 webui_http=200`.
+   Read its gateway-owned result and the existing uptime-kuma heartbeat; require `verdict=ok units=2/2 webapp_http=200`.
    Do not substitute CLI `cron run`: it can resolve a fresh secret environment while the scheduled gateway still holds the old one.
    The scheduler uses bash for `.sh` files; lint remains POSIX sh.
 
@@ -840,7 +785,7 @@ Every one of them fails silently if it is wrong.
    done
    ```
 
-   This persists the four env fallbacks and verifies `build_profile_terminal_scope` for each profile.
+   This persists the Docker fallback and profile image and verifies `build_profile_terminal_scope` for each profile.
    The disposable regression test is `hermes-vm/scripts/test_hermes_profile_policy.py`; run it under the selected PM runtime.
 
 **Expect a reboot the first night after installing.**
@@ -853,19 +798,19 @@ Adding a Hermes profile to this VM, in order.
 Worked end to end on `web_watcher` on August 31, 2026; every hazard below is one that run met or would have met.
 **Choose admission before creation:** either stop the shared gateway for the ordinary in-place flow, or use the fully staged native hot-add described in [Security reviewer operation](#security-reviewer-operation). Never expose a half-configured profile to live discovery. Configure terminal policy, platform disables and credentials before admission.
 
-Mailbox, secret and email steps are conditional. Isolated workers still need explicit mounts, adapter disables, admission and verification; do not run the ordinary shared-attachments helper on them.
+Mailbox, secret and email steps are conditional. Isolated workers still need explicit mounts, adapter disables, admission and verification; do not run the ordinary workspace helper on them.
 
 ### 1. Create the profile
 
-Create it in the WebUI, choosing a **clean** profile rather than one inheriting the default's configuration.
-`hermes profile create <name>` works too, and seeds every bundled skill pack into `<profile home>/skills/` — 14 of them on August 31, 2026, so read the directory rather than that number.
+Create a clean profile without inheriting default configuration.
+`hermes profile create <name>` seeds every bundled skill pack into `<profile home>/skills/` — 14 of them on August 31, 2026, so read the directory rather than that number.
 Delete the directories the profile does not need, and **keep `<profile home>/skills/.bundled_manifest`** — that file is how `skills_sync` remembers a deletion, so a pack removed with the manifest intact stays removed instead of being restored on the next sync.
 
 ### 2. Copy the terminal policy
 
 Run `/home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh <name> --policy-only` before any work is admitted.
-This mirrors three managed policy keys and the selected profile image without adding any shared mount; it is required for isolated workers too.
-See [the managed-scope gap](#managed-scope-gap-at-5575a08).
+This sets the Docker fallback and profile image without adding volumes. Run it for isolated workers too.
+See [managed scope and restore fallback](#managed-scope-and-restore-fallback).
 The live multiplexer discovers new profiles on create/delete and periodic rescan, so establish platform disables and credentials before letting a new profile receive work.
 
 ### 3. Disable the platforms this profile will not use
@@ -918,7 +863,7 @@ Prefix each name with the profile's own name, and use the prefixed name in every
 Every profile on this VM carries its prefix as of September 6, 2026: `DEFAULT_`, `EMH_`, `HAL_` and `WEB_WATCHER_`.
 The prefix is the **profile** name, not the mailbox name — the default profile reads `kairos@cynexia.io` and its prefix is still `DEFAULT_`.
 
-`hermes-webui` serves all six profiles from one process, which is what makes a shared name dangerous.
+The multiplexed gateway holds several profiles’ secret scopes in one process.
 `_interpolate_env_vars` in `tools/mcp_tool.py` resolves a `${VAR}` placeholder through `agent.secret_scope.get_secret`, which reads the secret scope installed on the current context and can fall back to the process environment on a miss. Multiplex mode is now enabled; keep the unique secret names rather than assuming it repairs every caller.
 Either of those can be holding another profile's value for a name that more than one profile declares, and nothing in the resolution reports the mismatch.
 A name only one profile declares cannot resolve to the wrong account: it resolves correctly or it stays a literal placeholder, which fails loudly at the first call.
@@ -928,10 +873,7 @@ This is a workaround for a hermes-agent defect, filed upstream as [hermes-agent 
 `HERMES_DASHBOARD_SESSION_TOKEN`, `HINDSIGHT_API_KEY` and `API_SERVER_KEY` are shared on purpose and must not be prefixed: each resolves to one `op://` reference estate-wide, so resolving it through another profile's scope returns the same value.
 The rule bites on a name that means a *different* secret in each profile, which is what a per-mailbox credential is.
 
-**The 2026-09-06 incident is what this rule is for.**
-`emh` and the default profile (mailbox `kairos`) both declared `EMAIL_PASSWORD`, pointing at different Purelymail items, and the `mcp-email-server` that `hermes-webui` spawned for `emh` was started with the `kairos` password.
-Every authenticated IMAP and SMTP call from an `emh` WebUI chat then failed as `provider_failure`, while account discovery kept succeeding, because discovery needs no login.
-The per-profile gateways then in use were unaffected: each served one profile, so its scope and environment agreed.
+A shared name once supplied the default mailbox password to emh’s mail MCP process. Account discovery succeeded while authenticated mail failed.
 
 **The `EMAIL_*` names are read verbatim and cannot be prefixed.**
 The email adapter and gateway config reader use these fixed names through profile-aware secret getters:
@@ -951,7 +893,7 @@ The adapter reads `EMAIL_PASSWORD` through `gateway.platforms._shared.get_scoped
 A missing value in an active secondary profile scope does not fall back to another profile's process environment.
 The unscoped default adapter uses the default profile's environment.
 This profile scoping, rather than a separate gateway process, keeps the fixed credential name local to its mailbox.
-The prefixed name remains for the mail MCP server used by WebUI.
+The mail MCP server still uses the prefixed name.
 
 **The pattern a new email profile copies**, with `<PREFIX>` the profile name upper-cased and `<name>` the mailbox:
 
@@ -974,7 +916,7 @@ Nothing consumes it — it is the renamed remains of the pre-fix `MAIL_PASSWORD`
 `web_watcher` carries the prefixed names with no `mcp_servers` block at all, for uniformity: it runs the email platform but no mail MCP server.
 
 **A restart is what applies any of this**, because the 1Password provider resolves the map at start.
-Restart the shared `hermes-gateway`, then the dashboard and WebUI when their cached configuration needs refreshing.
+Restart the shared gateway and refresh the dashboard if it has cached the previous settings.
 Read the profile’s `1Password: applied N secrets` log; compare N with that profile’s configured secret map.
 
 Mail profiles also need an explicit `EMAIL_AUTHSERV_ID` pin established from the topmost Authentication-Results header using read-only IMAP sampling. The current Purelymail profiles use `purelymail.com`; an empty mailbox remains unverified until its first permitted message.
@@ -998,15 +940,10 @@ The native adapter gives scoped environment values precedence over the correspon
 /home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh <name>
 ```
 
-This gives the profile the shared WebUI attachments inbox along with its workspace, so run it only where every profile's uploads may be read — see [The docker terminal sandboxes](#the-docker-terminal-sandboxes) for the three entries and for the [#6939](https://github.com/nesquena/hermes-webui/issues/6939) stopgap that will remove one of them.
+The helper adds the profile workspace at `/workspace` and preserves existing custom mounts.
 Skip it for an isolated worker, which is the `safer_web_reader` pattern ([safer-web-reader.md](safer-web-reader.md)): that profile deliberately has no `docker_volumes` of its own and takes the platform's per-profile sandbox workspace instead.
 
-**Launching a profile from the WebUI writes those same three entries itself**, into the profile's `config.yaml` and as `TERMINAL_DOCKER_VOLUMES` in its `.env`.
-The WebUI's `.env` line is double-quoted, which its own parser cannot read.
-Run the helper afterward: it preserves existing YAML mounts and writes matching single-quoted JSON to `.env`, even when all three standard entries are already present.
-A repeat run leaves both files untouched once they agree.
-The helper uses upstream's locked atomic environment writer and preserves the file mode.
-After a mount change, restart the WebUI and recreate only idle containers whose mounts are stale; verify through a fresh WebUI chat.
+The helper synchronizes YAML volumes to the profile environment. Recreate only idle containers with stale mounts and verify a fresh Webapp session.
 See [The docker terminal sandboxes](#the-docker-terminal-sandboxes).
 
 #### Hal: read-only tool-result spillover
@@ -1018,13 +955,12 @@ This exposes only Hal's own tool results; the reader profile and other profiles 
 1. Preserve Hal’s existing YAML `terminal.docker_volumes` entries.
 2. Append `/home/hermes/.hermes/profiles/hal/cache/spillover:/home/hermes/.hermes/profiles/hal/cache/spillover:ro`.
 3. Run `/home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh hal --sync-mounts` to mirror the list into `.env`.
-4. Compare the core and WebUI runtime mount lists.
+4. Compare effective terminal scope with the saved YAML mounts.
 5. Let fresh card workers use the new scope.
 6. Recreate only idle stale Hal containers, preserving their host-backed home and workspace.
-7. Restart the WebUI only if its cached scope needs clearing.
-8. Check the exact bind has `RW=false`.
-9. Read a known spillover file through Hal’s sandbox.
-10. Confirm a write through that bind fails.
+7. Check the exact bind has `RW=false`.
+8. Read a known spillover file through Hal’s sandbox.
+9. Confirm a write through that bind fails.
 
 The native `/root/.hermes/cache/spillover` alias alone did not cover the host path handed to Hal on 19 October.
 No whole-profile home, board database, other profile’s cache or credential directory is mounted for this fix.
@@ -1034,8 +970,8 @@ A spilled `kanban_show` reader result is still untrusted data when Hal reads it 
 
 Do not create a `hermes-gateway-<name>` unit. Upstream multiplexing discovers profiles automatically; the one `hermes-gateway` unit serves messaging and worker contexts.
 Configure only the intended adapters. At 5575a08, a new fully configured profile can be published atomically and admitted through native `gateway/run_profile_reconcile.py` plus `hermes_cli.profiles._notify_multiplexer(name)`, without a shared restart. Stage it outside live discovery first. A worker-only profile has no messaging adapters and needs no separate unit.
-Restart the shared gateway if a change needs fresh startup discovery; browser runtime changes also require restarting WebUI.
-The alive check continues to track the final three units, not one unit per profile.
+Restart the shared gateway when a change requires startup discovery.
+The daily check counts the shared gateway and dashboard.
 
 ### 9. Verify
 
@@ -1044,7 +980,7 @@ tail ~/.hermes/logs/gateway.log
 /home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh <name> --policy-only
 ```
 
-The shared root log names connected profile adapters. The helper asserts the actual `build_profile_terminal_scope` policy, including the selected image. For a worker-only profile, prove admission with its own real ticket and inspect its disabled adapters; absence of a connection line is expected. Compare the WebUI runtime reader too after a mount change.
+The shared root log names connected profile adapters. The helper asserts the actual `build_profile_terminal_scope` policy, including the selected image. For a worker-only profile, prove admission with its own real ticket and inspect its disabled adapters; absence of a connection line is expected. Verify changed mounts inside a fresh sandbox.
 
 ## unattended-upgrades
 
@@ -1108,7 +1044,7 @@ The VM has no MTA, so `unattended-upgrades` mail would be a silent failure; the 
 
 This section describes `hermes-app-alive`; the [Hal house-check limits](hal-daily-check.md#what-this-check-does-not-watch) are separate.
 
-The alive check verifies the final three units, fresh PM WebUI/agent imports and WebUI `/health`; its arrival proves the shared gateway scheduler executed.
+The daily check verifies both user units, a fresh PM import of `run_agent` and the Webapp’s local HTTP listener. A beat proves the default gateway scheduler executed.
 It makes **no chat turn**, memory write, adapter login or reader-containment test.
 A secondary profile can fail while the shared process remains active; neither a unit count nor the aggregate runtime record proves each mailbox works.
 A fresh import can succeed while a long-lived process has stale modules: restart affected serving processes after repair and use actual authenticated panels.
@@ -1126,9 +1062,9 @@ Three things changed with it, and two of them cost something.
 
 **Gained: the default gateway is now exercised** — the detail is in [step 5](#5-create-the-daily-checks-cron-job) and [what the daily check does not watch](#what-the-daily-check-does-not-watch).
 
-**Gained: nothing holding the token is installed on this VM.**
+**The job needs no separate environment file.**
 The old environment file lived under `~/.hermes` and rode the nightly `hermes backup` zip to the `hermes-dumps` PVC and on to B2.
-The token now arrives injected at gateway start and exists only in memory.
+The gateway resolves the token at startup. Protect its 1Password cache like other credential files.
 That is hygiene rather than incident response: the push token is a tier-2 spam-target identifier, not a secret, so its old exposure needs no rotation and no honesty-box row.
 
 **Cost: the hang bound is weaker.**
@@ -1152,29 +1088,25 @@ A `systemd-run --user` unit gets the same clean environment and needs the same a
 Do not hardcode a store generation or revive the legacy venv. Resolve the current project interpreter through upstream's PM APIs when running diagnostics; use the guarded canonical helper for deep imports.
 
 **Updater restart coverage is not a substitute for explicit runtime verification.**
-After a core update, verify the shared gateway and explicitly restart/check dashboard and external WebUI; a source update can leave old modules resident until a later reboot.
+After a core update, verify the gateway, Webapp and dashboard. Restart affected processes to load updated modules.
 
 **A Hermes process discovers an MCP server's tools once, when it connects, so a tool added to a server is invisible to every already-running Hermes process until that process restarts.**
 Nothing re-lists tools on a live connection, and neither the server's own restart nor a reconnect re-runs discovery, so the stale process keeps serving the tool list it captured — which is how the `how-to-use-health-data` tool added to the health MCP server on September 4, 2026 stayed missing on September 5.
-**A WebUI chat does not run in the profile gateway**, it runs in `hermes-webui`, so restarting the shared `hermes-gateway` fixes the profile's cron and messaging turns and changes nothing about the conversation in the browser.
-Restart the shared `hermes-gateway`, `hermes-webui` and `hermes-dashboard`.
-Verify the WebUI through an authenticated tool call.
+Restart the shared gateway and dashboard. Verify an authenticated Webapp tool call.
 Verify the dashboard through its authenticated MCP test action, as above.
 A fresh `tools.mcp_tool` line, `MCP server '<name>' (HTTP): registered N tool(s): …`, names the discovered tools and supports that evidence.
 Connections can be lazy, so an absent line immediately after restart does not establish a failure.
 
 Log destinations follow the active profile and logging handlers, so the base `HERMES_HOME` does not identify every destination.
-On October 30 with core v0.22.5, the WebUI process held the emh profile's `logs/agent.log`; the dashboard held root, emh and hal logs.
 Shared profile logs omit PID attribution, so a line in one file alone does not prove which service wrote it.
 Use successful live actions instead of changing logging configuration or investigating an absent line after those actions pass.
 
 **Update snapshots live in `~/.hermes/backups/`**, not `~/.hermes/pre_update_backups/` — an earlier draft of this design named the second path and it does not exist.
 Retention is five snapshots, pruned after each write and floored at one, at roughly 200 MiB each.
 
-**The API server's posture, as found:** `API_SERVER_HOST=0.0.0.0` and `API_SERVER_CORS_ORIGINS=*` on all three profiles, with the gateway logging a network-accessible and unsandboxed warning on every start.
-**The host-level bind is not the control, and nothing on the VM is.**
-[homelab.md's security posture section](homelab.md#security-posture--read-before-fixing-any-of-it) records what actually holds: the VM runs no host firewall, the LAN is a trusted zone, and the only gate an agent cannot forge is the Cloudflare Access service token on the published hostnames.
-Firewalling 8787, 9119 and 8642 down to the cluster egress address is the obvious hardening and is a change of its own.
+The dashboard cron panel uses the default API server on port 8642.
+Keep that listener when changing the browser interface. Disabled per-profile API settings are separate.
+See [network access](homelab.md#network-access) for the LAN trust boundary.
 
 **Profile-prefixed webhook routing now follows multiplex mode.**
 Only verify `/p/<profile>/` callers where that adapter is actually configured; do not assume the aggregate gateway state lists secondary mailbox connections.
@@ -1198,62 +1130,40 @@ There is no rootless install and no second context.
 
 Updated October 15, 2026: root 50 GiB, separate Docker disk 125 GiB; desktop image is floating and pulled weekly.
 
-All six profiles resolve the terminal backend to docker after the managed-key mirror. The reader still cannot use terminal because its capability boundary is separate.
+All six profiles use Docker. The quarantined reader still lacks terminal capability.
 
 | Setting | Value | Source |
 |---|---|---|
-|`terminal.backend`|`docker`|Managed config plus temporary profile copy|
+|`terminal.backend`|`docker`|Managed config and profile environment fallback|
 |`terminal.docker_image`|`nousresearch/hermes-sandbox:desktop`; reviewer uses its signed derived stable image below|Profile image, then env fallback, then upstream default; no managed image pin|
-|`terminal.docker_run_as_host_user`|`true`, uid1000|Same|
-|`terminal.cwd`|`/workspace`|Same|
-|`terminal.docker_volumes`|Profile-specific workspaces/identity/attachments mounts|Profile only|
+|`terminal.docker_run_as_host_user`|`true`, uid 1000|Managed config|
+|`terminal.cwd`|`/workspace`|Managed config|
+|`terminal.docker_volumes`|Workspace and custom mounts|Profile only|
 
 The managed file is root-owned 0644 in a 0755 directory.
-Core v0.23.0 honours its three pins; external WebUI still needs profile mirrors: [workaround and removal condition](#managed-scope-gap-at-5575a08).
 Desktop digest observed October 15: `sha256:c7d8607d076f26a64e0bd6828f74e1764af43fe3281368188459bb693bfa7567`, image 3,050,982,704 bytes.
 The existing refresh removed only idle old containers. A fresh hal terminal used desktop with the previous home/workspace mounts and a successful host→container→host diagnostic file round-trip; the diagnostic file was removed.
 
 The default profile's workspace is `/home/hermes/.hermes/workspace`, created for this; every other profile's is `workspace` inside its own profile home.
 A settings change takes effect on the next admitted profile turn or after restarting the shared gateway when startup discovery is involved.
 
-**`default`, `emh`, `hal` and `web_watcher` share three base mounts.**
-Two are identity mounts: the same host path inside the container as outside.
-HAL also has the writable scripts and read-only tool-result spillover identity mounts below.
+**Interactive profile mounts**
+
+The Webapp stages browser files in the sending profile’s `uploads/` directory.
+Gateway `file.attach` copies them to the session owner’s `attachments/` directory.
+Core mounts that directory read-only at `/root/.hermes/attachments`. No shared inbox is needed.
 
 | Entry | Why |
 |---|---|
 | `<workspace>:/workspace` | The sandbox's working directory, matching `terminal.cwd` |
-| `/home/hermes/.hermes/webui/attachments:/home/hermes/.hermes/webui/attachments:ro` | Chat uploads, read-only, at the host path the WebUI pastes into the prompt |
-| `<workspace>:<workspace>` | The workspace again, at the host path the WebUI advertises in its `[Workspace::v1: …]` label |
+| `<workspace>:<workspace>` | Only emh and Hal among interactive profiles. Their skills or persona use absolute host paths. |
 | HAL only: `<scripts>:<scripts>:rw` | Shared script directory at `/home/hermes/.hermes/profiles/hal/scripts/`; the live daily runner is Hal-owned; the repository holds a snapshot |
 | HAL only: `<spillover>:<spillover>:ro` | Oversized tool results at `/home/hermes/.hermes/profiles/hal/cache/spillover/`, readable at the host path returned to the worker |
 
-The identity mounts exist because the WebUI hands the agent **host** paths as text, and a path that does not resolve inside the container is a file the agent cannot read.
-
-**The attachments mount is a stopgap and has an end date.**
-hermes-webui saves a chat upload to `~/.hermes/webui/attachments/<session>/` — one directory shared by every profile, not scoped per profile — and pastes that host path into the prompt, so before this mount a sandboxed agent could not read anything a person uploaded.
-That is upstream issue [#6939](https://github.com/nesquena/hermes-webui/issues/6939), confirmed by the maintainer, and open pull request [#7022](https://github.com/nesquena/hermes-webui/pull/7022) moves uploads into the profile's own `cache/documents/webui-attachments/<session>/`, which hermes already mounts.
-The mount's cost is that every profile's uploads are readable from every sandbox that has it, which is why `safer_web_reader` does not, so it comes out as soon as a hermes-webui update carries the fix.
-Use the [attachments stopgap removal condition](#attachments-stopgap-removal-condition) above.
-
-**The WebUI's "workspace" is a label, not a mount.**
-Each profile has a file-browser root recorded in `{profile home}/webui_state/last_workspace.txt` and `workspaces.json` — `~/.hermes/webui/` for the default profile.
-It scopes the WebUI's own file browser, editor and git panel, and it prepends a `[Workspace::v1: <host path>]` line to the messages that profile sends.
-Nothing mounts it into a container: the label is why the third volume entry above exists, and switching workspaces in the WebUI does not change what a sandbox can see.
-
-**Check that a `${VAR}` placeholder survived a configuration edit made through the WebUI.**
-On August 31, 2026 something resolved the `${EMAIL_PASSWORD}` placeholder behind `mcp_servers.mail.env.MCP_EMAIL_SERVER_PASSWORD` in the `emh` profile's `config.yaml` into the literal password on disk.
-The cause was not pinned down; `hermes config set` was tested and exonerated, which leaves the WebUI's profile-settings save and the `emh` agent itself as the suspects.
-The credential was rotated and the placeholder restored the same day.
-That placeholder reads `${EMH_EMAIL_PASSWORD}` since September 6, 2026 — see [step 5 of Creating a profile](#5-secrets-if-the-profile-needs-any).
-After any configuration change made outside the CLI, `grep -c '\${' <profile home>/config.yaml` and confirm the placeholders are still placeholders.
-
-**`TERMINAL_DOCKER_VOLUMES` must be single-quoted in a profile's `.env`, or the WebUI cannot read it.**
-hermes-webui parses that file itself — `v.strip().strip('"').strip("'")` at `api/profiles.py:903`, and again at 1561 on the profile-switch reload — which strips the enclosing quotes without undoing dotenv's `\"` escaping, so the double-quoted form the platform writes reaches the WebUI process as literal backslashes and its terminal cleanup thread logs an `expected valid JSON` error into `~/.hermes/logs/errors.log` once a minute.
-Single-quoted JSON parses identically under both readers.
-A WebUI profile launch or `hermes config set terminal.docker_volumes` can write the escaped form back; re-check the line after either operation.
-The setup helper writes matching single-quoted JSON without dropping extra mounts. Ordinary mode adds the standard trusted-profile mounts; `--policy-only` preserves the selected image and mirrors policy without adding mounts; `--sync-mounts` copies only the saved YAML list to env, supports default and isolated profiles, and adds no attachments or policy. Use sync mode for custom reviewer/report binds.
-On October 15, default, emh and web_watcher already matched their three YAML mounts; HAL's four-entry list was repaired separately, and safer_web_reader had no override or explicit volumes.
+The setup helper adds only the workspace at `/workspace` in ordinary mode.
+Use `--sync-mounts` for existing YAML lists, including reviewer report binds.
+It updates `TERMINAL_DOCKER_VOLUMES` without adding a mount or changing policy.
+After editing configuration, verify secret placeholders survived without printing resolved values.
 
 **Containers are created lazily, per (profile, task-id), so one profile can own several at once.**
 Each is named `hermes-<hex>` and labelled `hermes-profile:<name>` and `hermes-task-id:<id>`.
@@ -1282,7 +1192,7 @@ Hal’s active daily job is `ha-daily-health-email` (`e6a2fb6484b8`), at 09:00 E
 It runs Hal's live `hal-daily-check-morning.py` without an agent; the repository holds a snapshot.
 The old 08:15 producer `9f6d4108c6a6` and its retired pipeline files were deleted on 24 October 2026.
 `ha-observer-weekly-audit` (`ea2df3246202`) remains a separate weekly agent job.
-Its recorded delivery to the old `webui` origin fails with `unknown platform 'webui'`.
+The weekly audit’s browser origin was unavailable at retirement. Hal owns delivery changes.
 The [Hal persona](../../hermes-vm/profiles/hal/SOUL.md#weekly-audit--ea2df3246202) retains that audit’s checklist and report format.
 Agent-authored observer timers are also separate from the daily pipeline.
 Profile-owned cron list, edit and run operations use Hal’s store under the shared gateway.
@@ -1307,13 +1217,10 @@ A script written to the sandbox's `/root/.hermes/scripts/` instead lands in its 
 The tool rejects absolute script arguments and paths escaping `scripts/`; changing `workdir` does not change lookup.
 
 The gateway's profile terminal scope gives explicit YAML `terminal.docker_volumes` precedence over `.env`.
-External WebUI at `fd0141fa` instead loads YAML first and overlays `.env` afterward (`api/profiles.py:get_profile_runtime_env`).
-Keep HAL's `TERMINAL_DOCKER_VOLUMES` equal to its approved YAML list; follow the single-quoted JSON rule above and re-check after raw config writes.
-
-After changing HAL's mounts, restart `hermes-webui` to clear its cached sandbox configuration.
+Keep Hal’s environment volume list synchronized with YAML using `--sync-mounts`.
 Recreate only idle HAL containers; preserve their host-backed home and workspace.
 An existing container retains its old bind layout until recreation.
-Verify the scripts path through an authenticated HAL WebUI chat as well as the gateway path.
+Verify the scripts path through a fresh Hal Webapp session.
 The [Hal persona snapshot](../../hermes-vm/profiles/hal/SOUL.md) records this convention.
 Hal's live persona at `/home/hermes/.hermes/profiles/hal/SOUL.md` and guide at `/home/hermes/.hermes/profiles/hal/workspace/HA-WATCH.md` are authoritative.
 Restore Hal's backed-up live profile on rebuild; repository snapshots are references for missing material, not files to copy over its learning.
@@ -1367,7 +1274,6 @@ Three of these were wrong in earlier drafts and one reported contradiction was a
 | `hermes -p <profile> memory off` | The first-class way to drop the external memory provider, rather than editing a config key |
 | `hermes tools disable NAME... --platform api_server` | Disables a toolset. **Its default platform is `cli`**, so omitting `--platform` disables it somewhere other than where you meant |
 | `hermes update --check` / `hermes update --plan` | The read-only pair. **`--check` exits 0 whether or not an update is available** — read its output, not its status. Neither names the ref it would install |
-
 
 ### Security reviewer sandbox image
 
@@ -1428,7 +1334,6 @@ The image leaf is no longer managed, so the native writer can select it; the hel
 Pull that image, recreate only proven idle reviewer containers, and record missing scanner coverage.
 Do not change registry stable or managed scope to roll back one profile.
 
-
 ### Security reviewer operation
 
 `R` below means `/home/hermes/.hermes/profiles/security_reviewer`. The deployed model is `z-ai/glm-5.3` through `nous`, shared provider login, with no copied credentials. All messaging/API adapters are disabled, `mcp_servers` is empty, external memory is unconfigured and 1Password is disabled. The CLI/managed worker surface is `[web, file, terminal, skills, kanban]`, plus the additive request tool below. No HA, mail, MCP, cronjob toolset or host-shell bridge is provided. The [canonical persona](../../hermes-vm/profiles/security_reviewer/SOUL.md) treats targets as untrusted data: static inspection only, no target scripts/tests/hooks/builds, installs, automatic fixes or publication.
@@ -1447,7 +1352,7 @@ HAL's bind was already installed before the November 9 update baseline; no owed-
 Its scripts and spillover binds remain alongside the report bind.
 `safer_web_reader` is excluded from requester/report mounts.
 
-Admission at 5575a08 used native clean creation outside live discovery, complete offline configuration, atomic rename into `profiles/security_reviewer`, then native reconcile notification. No shared gateway, WebUI or dashboard restart occurred. Default's actual Docker terminal read the completed review by hash and refused a neighboring write; the reviewer's input write was refused and its own workspace write reached the host. HAL remained untouched.
+Admission at 5575a08 used native clean creation outside live discovery, complete offline configuration, atomic rename into `profiles/security_reviewer`, then native reconcile notification. No serving process restarted. Default's actual Docker terminal read the completed review by hash and refused a neighboring write; the reviewer's input write was refused and its own workspace write reached the host. HAL remained untouched.
 
 Each review/question atomically finalizes `R/workspace/reports/<task-id>/report.md` and completes its own card with that absolute path, verdict/answer, input hash/revision, evidence/limitations and **Tooling gaps:**. Missing or failed checks are unassessed, never clean; repeat non-empty gaps in the completion summary. Question `t_2cd8fa76`, static review `t_63805e4d` and controlled missing-CodeQL check `t_32c26f43` exercised the live route on October 15. Actual managed sessions billed Nous using GLM-5.3; all six tools passed positive/clean fixtures inside the live non-root reviewer container.
 
@@ -1470,7 +1375,7 @@ To remove report access, apply these steps to `default`, `emh`, `hal` and `web_w
 
 1. Delete only the exact reviewer-report entry above from saved YAML `terminal.docker_volumes`, preserving every other mount and setting.
 2. Run `/home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh <profile> --sync-mounts` for that requester, including `default`.
-3. Compare core `build_profile_terminal_scope` and WebUI `get_profile_runtime_env`; require the same remaining mounts and no reviewer-report bind.
+3. Check `build_profile_terminal_scope` and the profile environment for the remaining mounts and absence of the reviewer report bind.
 4. Recreate only proven-idle containers whose mounts are stale.
 
 For full removal:
@@ -1484,4 +1389,4 @@ For full removal:
 7. Remove `security_reviewer` through upstream's profile-removal flow.
 8. Archive the dedicated board, retaining task history.
 
-Remove no input directory or other profile's state. Profile files, scripts and job store ride the existing nightly `~/.hermes` backup; no new unit or monitor was added, and the alive check still watches the same three serving units.
+Remove no input directory or other profile's state. Profile files, scripts and job store ride the existing nightly `~/.hermes` backup; no new unit or monitor was added, and the alive check watches the shared gateway and dashboard.

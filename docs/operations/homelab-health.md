@@ -59,31 +59,14 @@ The connector and its credentials live in the `cloudflared` namespace.
 `proxy.cynexia.com` is the only **TCP** origin in the ingress block — `tcp://tinyproxy.proxy.svc.cluster.local:8888`, not an HTTP service — and, like `mcp.cynexia.com`, it has an origin that authenticates nobody.
 The whole gate is its Access application, `homelab-proxy`, which carries one app-scoped Service Auth policy and nothing else: deleting or disabling that application publishes an open forward proxy on the operator's home connection rather than closing the path.
 
-`hermes.cynexia.com`, `hermes-app.cynexia.com` and `hermes-web.cynexia.com` are the three off-cluster origins on this tunnel: cloudflared proxies all three to the hermes VM on the LAN, not to a cluster Service.
+The homelab tunnel publishes two VM origins, the dashboard at `hermes.cynexia.com` and the gateway Webapp at `hermes-web.cynexia.com`.
 The Access app (`hermes`) attaches two reusable policies: `service-auth-monitoring`, the `non_identity` policy holding the `Uptime` service token that lets the uptime-kuma monitor through, and `allow_cynexia_com`, which requires `email_domain: cynexia.com`.
 It carried IP bypass policies until August 25, 2026; see [MCP behind Cloudflare Access](#mcp-behind-cloudflare-access).
-The `hermes-app` Access app is separate: a Service Auth policy holding the Hermex token, plus the same `allow_cynexia_com` policy for browsers.
 The `hermes-web` Access app holds only `allow_cynexia_com`, with no Service Auth policy, so no service token passes it.
 The dashboard runs its own mandatory login behind that (basic auth, forced by its non-loopback bind), so Access is defense in depth, not the only gate — but the Access gate still **fails open** like mcp's does, and the same post-rebuild rule applies.
 Hermes Desktop's remote-attach cannot pass Access's browser login (no custom-header support upstream); it uses the tailnet path (`http://hermes.cynexia.net:9119` via the OPNsense subnet route) instead.
 
-`hermes-app.cynexia.com` fronts a **different service on the same VM** — `hermes-webui` on port 8787, which the Hermex iOS app talks to.
-Its own Access app, `hermes-app`, deliberately does **not** reuse the `hermes` app's policy set:
-
-- **Service Auth (`non_identity`), not `bypass`, for the token.**
-  A bypass policy keyed on a service token means "no authentication for anyone matching this rule" — Access forwards the request without validating the token and without an identity in the audit log.
-  Service Auth verifies the `CF-Access-Client-Id`/`CF-Access-Client-Secret` pair, mints a `CF_Authorization` JWT and logs the token as the actor.
-  That buys revocation that actually works, an attributable audit trail, and a clean 401 instead of an SSO redirect a native client cannot complete.
-  The cost is that the token headers must be on **every** request including the first `GET /health`; Hermex is built for exactly that, taking custom headers on the connect screen before the first probe.
-- **No IP bypass, neither the home address nor the VPS.**
-  The VPS one is wrong outright — nothing there calls the WebUI.
-  The home one is the tempting mistake: Hermex sends the token on every network, so a home bypass buys the app nothing, while creating a silently divergent path where it works on home WiFi with a broken or revoked token and fails the moment the phone moves onto cellular.
-  That is the worst failure shape for a mobile client — a misconfiguration that only appears away from where it can be debugged.
-- `options_preflight_bypass` is on, because an unadorned CORS preflight carries no token headers and Service Auth would reject it at the edge.
-
-That gate is load-bearing in a way the dashboard's is not: hermes-webui serves `/share`, `/share/*`, `/api/share/*` and `/static/*` with no authentication of its own, so "the WebUI's password is the second gate" holds for the app but not for every path.
-The VM-side unit and security posture are in [homelab.md](homelab.md#hermes-webui-on-the-vm).
-Updates cover core, bundled dashboard and external stable WebUI through [the Hermes runbook](hermes-vm.md#application-updates); recovery is in [Rollback](hermes-vm.md#rollback).
+Update both surfaces through the [Hermes runbook](hermes-vm.md#application-updates). See [Rollback](hermes-vm.md#rollback) for recovery.
 
 Each Access application **fails open** if deleted.
 After a Cloudflare rebuild, verify that each hostname challenges an unauthenticated client.
