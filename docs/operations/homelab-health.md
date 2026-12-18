@@ -82,12 +82,16 @@ Two pieces of VM-side state make the dashboard work behind the tunnel (on `herme
 **Hermes profiles are fully isolated homes.**
 Each profile (for example `~/.hermes/profiles/emh/`) has its own `mcp-tokens/` directory, so MCP auth is per-profile: a new profile inherits nothing from the main profile's `~/.hermes/mcp-tokens/` and re-runs dynamic client registration from scratch.
 To renew health-data access, open [Hermes Webapp](https://hermes-web.cynexia.com), select the **emh** profile and open **Health-data** under **Connections**.
-Choose **More options (…) → Reconnect** or **Authenticate** if prompted. Leave the Webapp open while completing the browser sign-in.
-The Webapp sends `https://hermes-web.cynexia.com/api/mcp/oauth/callback/Health-data`. The [dashboard](https://hermes.cynexia.com) remains available and uses its own hostname with the same per-server path.
+Choose **More options (…) → Reconnect** or **Authenticate** if prompted.
+Leave the Webapp open while completing the browser sign-in.
+The [Webapp public URL](hermes-vm.md#topology-what-runs-where) determines the callback.
+For emh the Webapp sends `https://hermes-web.cynexia.com/api/mcp/oauth/callback/Health-data`.
+The [dashboard](https://hermes.cynexia.com) remains available and uses its own hostname with the same per-server path.
 A loopback callback bound on the VM is unreachable from a browser on another machine.
 
 If HTTP 409 says an OAuth flow is already in progress, finish the original sign-in or wait 15 minutes for the in-memory flow to expire before retrying.
-For a **dashboard** flow only, `systemctl --user restart hermes-dashboard` on the VM clears it immediately. The Webapp runs in the gateway.
+For a **dashboard** flow only, `systemctl --user restart hermes-dashboard` on the VM clears it immediately.
+For a Webapp flow, wait for expiry because restarting `hermes-gateway` interrupts every profile.
 
 `grafana.cynexia.com` was on this tunnel from September 2, 2026 until September 6, 2026, when the self-hosted Grafana was removed.
 Grafana Cloud serves the dashboards now, so no cluster Service backs that hostname.
@@ -95,7 +99,8 @@ The Cloudflare Access application `grafana` and the DNS record are retired by ha
 
 ## MCP behind Cloudflare Access
 
-Since 2026-08-22 the InfluxDB MCP server is a plain single-container Deployment + Service (`influxdb-mcp`, port 3000) and **auth lives entirely at the Cloudflare edge**: an Access app on `mcp.cynexia.com` with Managed OAuth — RFC 8414/9728 metadata served by Access, dynamic client registration enabled, 15m access tokens against a 730h (about 30-day) grant session.
+Since 2026-08-22 the InfluxDB MCP server is a plain single-container Deployment + Service (`influxdb-mcp`, port 3000) and **auth lives entirely at the Cloudflare edge**: an Access app on `mcp.cynexia.com` with Managed OAuth — RFC 8414/9728 metadata served by Access, dynamic client registration enabled.
+As of 2026-12-18, access tokens last 15 minutes and the OAuth grant lasts 730 hours (about 30 days).
 The app's only policy is `allow_cynexia_com`, which requires `email_domain: cynexia.com`.
 Identity providers (account state as of 2026-08-23): the app accepts all of the account's identity providers (`allowed_idps: []` means "all"); the account has exactly two — one-time PIN and Cloudflare — and the `allow_cynexia_com` policy lists both as login methods.
 
@@ -108,7 +113,8 @@ As of 2026-12-18, `health-data-mcp` allows four redirect patterns.
 - `https://hermes.cynexia.com/api/mcp/oauth/callback/*` (dashboard)
 - `https://hermes-web.cynexia.com/api/mcp/oauth/callback/*` (Webapp)
 
-The trailing `/*` covers the server name. Access also allows any localhost or loopback callback.
+The trailing `/*` covers the server name.
+Access also allows any localhost or loopback callback.
 **Every new MCP client host needs its callback added**, by a GET-then-full-PUT of the app.
 Like everything else about this app, the list is account-side state this repo cannot restore: re-creating the Access app means re-entering it.
 This setup replaced the Pomerium proxy (daily re-auth from its 14h session expiry; DCR disabled, locking out non-allowlisted MCP clients).
