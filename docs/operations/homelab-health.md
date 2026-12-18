@@ -78,14 +78,16 @@ Two pieces of VM-side state make the dashboard work behind the tunnel (on `herme
   The wildcard means any LAN client can spoof forwarded headers (they feed the login rate-limiter and audit log); accepted — tighten to the cluster egress IP if it matters.
 
 `.bak-hermes-tunnel` copies of both edited files sit beside the originals.
-Hermes registers MCP OAuth clients with callbacks at `https://hermes.cynexia.com/api/mcp/oauth/callback/<server>`, which is why that wildcard sits in the dynamic client registration (DCR) allowlist below.
 
 **Hermes profiles are fully isolated homes.**
 Each profile (for example `~/.hermes/profiles/emh/`) has its own `mcp-tokens/` directory, so MCP auth is per-profile: a new profile inherits nothing from the main profile's `~/.hermes/mcp-tokens/` and re-runs dynamic client registration from scratch.
-To re-authenticate a profile's MCP servers, use the **web dashboard** (`https://hermes.cynexia.com` with the profile selected) — never the Desktop app.
-The desktop/TUI gateway flow binds an ephemeral loopback callback listener **on the VM**, which a browser on a remote machine can never deliver a callback to; the dashboard flow uses the public callback `https://hermes.cynexia.com/api/mcp/oauth/callback/<Server>`, which the Managed OAuth DCR allowlist already covers.
-A failed or abandoned dashboard OAuth attempt blocks retries with HTTP 409 `MCP OAuth for '<name>' is already in progress`.
-That stale flow is in-memory only and self-expires after 15 minutes (`_MCP_DASHBOARD_OAUTH_TTL`); `systemctl --user restart hermes-dashboard` on the VM clears it immediately.
+To renew health-data access, open [Hermes Webapp](https://hermes-web.cynexia.com), select the **emh** profile and open **Health-data** under **Connections**.
+Choose **More options (…) → Reconnect** or **Authenticate** if prompted. Leave the Webapp open while completing the browser sign-in.
+The Webapp sends `https://hermes-web.cynexia.com/api/mcp/oauth/callback/Health-data`. The [dashboard](https://hermes.cynexia.com) remains available and uses its own hostname with the same per-server path.
+A loopback callback bound on the VM is unreachable from a browser on another machine.
+
+If HTTP 409 says an OAuth flow is already in progress, finish the original sign-in or wait 15 minutes for the in-memory flow to expire before retrying.
+For a **dashboard** flow only, `systemctl --user restart hermes-dashboard` on the VM clears it immediately. The Webapp runs in the gateway.
 
 `grafana.cynexia.com` was on this tunnel from September 2, 2026 until September 6, 2026, when the self-hosted Grafana was removed.
 Grafana Cloud serves the dashboards now, so no cluster Service backs that hostname.
@@ -93,13 +95,20 @@ The Cloudflare Access application `grafana` and the DNS record are retired by ha
 
 ## MCP behind Cloudflare Access
 
-Since 2026-08-22 the InfluxDB MCP server is a plain single-container Deployment + Service (`influxdb-mcp`, port 3000) and **auth lives entirely at the Cloudflare edge**: an Access app on `mcp.cynexia.com` with Managed OAuth — RFC 8414/9728 metadata served by Access, dynamic client registration enabled, 15m access tokens against a 336h (2-week) grant session.
+Since 2026-08-22 the InfluxDB MCP server is a plain single-container Deployment + Service (`influxdb-mcp`, port 3000) and **auth lives entirely at the Cloudflare edge**: an Access app on `mcp.cynexia.com` with Managed OAuth — RFC 8414/9728 metadata served by Access, dynamic client registration enabled, 15m access tokens against a 730h (about 30-day) grant session.
 The app's only policy is `allow_cynexia_com`, which requires `email_domain: cynexia.com`.
 Identity providers (account state as of 2026-08-23): the app accepts all of the account's identity providers (`allowed_idps: []` means "all"); the account has exactly two — one-time PIN and Cloudflare — and the `allow_cynexia_com` policy lists both as login methods.
 
 Dynamic client registration is gated by a **redirect-URI allowlist** (`oauth_configuration.dynamic_client_registration.allowed_uris` on the Access app).
 A client whose callback is not listed gets `400 invalid_client_metadata: "redirect_uri is not allowed by the account configuration"` at registration — this is what blocked the Hermes agent until 2026-08-22.
-As of 2026-08-23 the list holds Claude's two callbacks (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`) and `https://hermes.cynexia.com/api/mcp/oauth/callback/*` (a trailing `/*` wildcards sub-paths); localhost and loopback clients are allow-any.
+As of 2026-12-18, `health-data-mcp` allows four redirect patterns.
+
+- `https://claude.ai/api/mcp/auth_callback`
+- `https://claude.com/api/mcp/auth_callback`
+- `https://hermes.cynexia.com/api/mcp/oauth/callback/*` (dashboard)
+- `https://hermes-web.cynexia.com/api/mcp/oauth/callback/*` (Webapp)
+
+The trailing `/*` covers the server name. Access also allows any localhost or loopback callback.
 **Every new MCP client host needs its callback added**, by a GET-then-full-PUT of the app.
 Like everything else about this app, the list is account-side state this repo cannot restore: re-creating the Access app means re-entering it.
 This setup replaced the Pomerium proxy (daily re-auth from its 14h session expiry; DCR disabled, locking out non-allowlisted MCP clients).
