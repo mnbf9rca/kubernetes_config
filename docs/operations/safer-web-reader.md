@@ -1,7 +1,7 @@
 # safer_web_reader: the quarantined web-reader profile
 
 The 5575a08 managed worker loses the profile deny-list, so the broker hides and refuses kanban through supported profile-scoped registry overrides.
-Version 1.2.0 also pages the existing web_extract result without widening the four-tool surface.
+Since version 1.2.0 the broker also pages the existing web_extract result without widening the four-tool surface; the canonical copy is version 1.2.1.
 Core source remains unchanged; [issue 146](https://github.com/mnbf9rca/kubernetes_config/issues/146) records the upstream defect and local repair.
 
 `safer_web_reader` is a Hermes profile on VM 103 that reads untrusted web pages on behalf of other agents.
@@ -31,7 +31,7 @@ Hal’s reader request asks for a focused summary, not a page reproduction or ro
 It requires the complete substance of breaking changes and migrations with exact attributed quotes, relevant fixes and new behavior, and pre/post upgrade steps.
 For Core, a fully covered monthly release post is sufficient primary material; every linked pull request is not required.
 `changed_components` includes only components needed to explain substantive changes.
-The five change-list fields are plain strings, and `version_match` is a JSON Boolean.
+The five change-list fields are lists of plain strings, and `version_match` is a JSON Boolean.
 The exact task-specific fields live in `READER_INSTRUCTION` in `hal_daily_cards.py`, inside the standard five-key envelope.
 
 The profile has no messaging adapters or separate gateway unit; its owner context is served by the shared multiplexer.

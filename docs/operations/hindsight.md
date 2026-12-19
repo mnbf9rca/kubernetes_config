@@ -446,9 +446,8 @@ A reply that no such tool exists is the only meaningful negative.
 The field the dashboard **fails to save** is the API server URL: it reports saved and silently is not (observed 2026-08-24).
 Set `api_url` by editing the file, then restart the gateway (`systemctl --user restart hermes-gateway`).
 
-What it **saves too much** of is the API key: the literal value lands in the profile's `hindsight/config.json` as cleartext, which defeats the 1Password integration and puts a live credential into the nightly backup zip.
+What it **saves too much** of is the API key, as [the shared contract](homelab.md#hermes-vm-configuration-layout-and-secrets) describes: the literal value lands in the profile's `hindsight/config.json`.
 Delete `api_key` from the file and let `HINDSIGHT_API_KEY` supply it.
-Deleting is required, not cosmetic — the file value wins over the environment, so a stored key shadows the 1Password-backed variable for as long as it remains.
 
 Re-check after any GUI session, on every profile:
 
@@ -475,7 +474,7 @@ Before onboarding a profile, run the two-bank isolation test once — retain int
 
 ## Monitoring
 
-Two uptime-kuma **push** monitors, both driven from an EXIT trap — `up` on exit 0, `down` otherwise: `hindsight-pg-dump` (86400s interval, one retry at 7200s) and `hindsight-canary` (3600s interval, one retry at 1800s).
+Two uptime-kuma **push** monitors, both driven from an EXIT trap — `up` on exit 0, `down` otherwise: `hindsight-pg-dump` and `hindsight-canary`; their intervals and retries are in the [push monitor table](uptime-kuma.md#push-monitors).
 They replaced two healthchecks.io checks of the same names on August 26, 2026; tokens are in the `hindsight` 1Password item.
 There is no start signal — the push API has none — so `activeDeadlineSeconds` is the whole of the hang bound and the monitor's interval plus retry is the silence bound.
 Query the live roster through [uptime-kuma.md](uptime-kuma.md#monitor-list).
@@ -487,8 +486,7 @@ That went with the wrapper, and the client is no longer pinned from here at all 
 The remaining callers are the Deployment's own liveness probe and the canary, both in-cluster, which is why the endpoint is unauthenticated.
 The liveness probe requires API version 0.9.1 or later; the VM does not require an equal client version.
 
-An uptime-kuma **HTTP** monitor could not do the canary's job: kuma runs on the VPS, which has no route to any `*.cynexia.net` address.
-A **push** monitor reverses the direction — the canary pod calls outward to `uptime.cynexia.com` through the Access bypass — which is why the reporting side could move to kuma while the probing side could not.
+The canary pod pushes outward to `uptime.cynexia.com` through the Access bypass, because kuma on the VPS has no route to any `*.cynexia.net` address.
 
 Read `verdict=` in a canary failure heartbeat first:
 
@@ -514,13 +512,13 @@ From August 23 to August 27, 2026 the `default` profile's memory writes all retu
 Nothing detected it, and that gap is the part worth keeping: the canary authenticates with the cluster's own copy of the tenant key and passed throughout, a chat turn returns 200 because the write is on a background path the response does not wait for, and `/health` checks database connectivity rather than auth validity.
 **A profile that has retained nothing looks identical to a healthy one from every check in this estate.**
 A gateway journal search would have caught it.
-Inspect the affected gateway's journal when client writes fail despite a healthy canary:
+Inspect the shared gateway's journal when client writes fail despite a healthy canary:
 
 ```sh
 journalctl --user -u hermes-gateway --since '10 min ago' | grep -i hindsight
 ```
 
-If a 401 appears again, restart that profile's gateway first — a reference the running process never read is the cheapest explanation.
+If a 401 appears again, restart the shared `hermes-gateway` first — a reference the running process never read is the cheapest explanation.
 If it survives the restart, work the key the profile presents against the key the server accepts: [Rotating the tenant API key](#rotating-the-tenant-api-key), then [Trap 3](#trap-3-the-dashboard-gui-writes-secrets-to-disk-in-cleartext), because a key the GUI wrote into `config.json` shadows the 1Password-backed variable until it is removed.
 
 **What none of this catches:** whether the extraction model is producing *good* memories.

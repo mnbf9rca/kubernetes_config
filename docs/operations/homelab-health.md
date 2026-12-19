@@ -21,15 +21,15 @@ Restoration can lose changes since the selected backup.
 
 | Workload/container | Configured image |
 |---|---|
-| InfluxDB | `influxdb:2` |
+| InfluxDB | `library/influxdb:2` |
 | Apple Health ingester | `irvinlim/apple-health-ingester:latest` |
 | Garmin fetcher | `thisisarpanghosh/garmin-fetch-data:latest` |
 | PDC agent | `grafana/pdc-agent:latest` |
 | InfluxDB MCP | `ghcr.io/mnbf9rca/influxdb-mcp-server:stable` |
-| Cloudflare analytics and Withings CronJobs | `python:latest` |
+| Cloudflare analytics and Withings CronJobs | `python:3-alpine` |
 | Freshness CronJob | `curlimages/curl:latest` |
 | Backup init container | `busybox:latest` |
-| Backup container | `alpine/k8s:1.36.2`, with its existing digest |
+| Backup container | `alpine/k8s`, pinned by tag and digest in `homelab/health/backups.yaml` |
 
 Every moved runtime uses `imagePullPolicy: Always`, including CronJob and init containers.
 CronJobs need no keel annotations because each run pulls its image.
@@ -47,7 +47,7 @@ Renovate watches the remaining `alpine/k8s` pin and excludes floating runtime im
 The Garmin `latest` channel includes the main-branch fix for the `client.profile` failure in release `v0.5.0`.
 
 - **`apple-health-ingester` memory limit is 1Gi**, not the original 256Mi: large Health Auto Export batch exports OOMKilled it at 256Mi.
-- **`influx-backup` keeps `alpine/k8s:1.36.2` and its digest.**
+- **`influx-backup` keeps a pinned `alpine/k8s` tag and digest.**
   There is no suitable floating tag for this runtime.
   The image supplies kubectl, a shell and the heartbeat tools; Renovate proposes its updates.
 
@@ -129,7 +129,7 @@ The first fix, applied 2026-08-23, split the shared reusable bypass policy ("byp
 **Both halves are now gone.**
 On August 25, 2026 the Access estate was simplified: "bypass from home" and "bypass from hetzner or service token" were detached from all eight apps and deleted, along with four other reusable policies and two service tokens.
 No application is open to an IP any more.
-Interactive access is `allow_cynexia_com` everywhere; the four monitored VPS apps additionally carry `service-auth-monitoring`, a `non_identity` policy holding the `Uptime` service token.
+Interactive access is `allow_cynexia_com` everywhere; the four monitored apps additionally carry `service-auth-monitoring`, a `non_identity` policy holding the `Uptime` service token.
 See [uptime-kuma.md](uptime-kuma.md#the-cloudflare-access-trap).
 
 The Access application for `mcp.cynexia.com` is named `health-data-mcp`, and it carries **no bypass policy at all** — only `allow_cynexia_com`.
@@ -292,7 +292,7 @@ It took a third, a copy of the self-hosted Grafana's SQLite database, until Sept
 Because that PVC lives on the node's SSD, the existing hostPath restic→B2 CronJob picks it up for free — no separate off-cluster wiring needed.
 
 The `withings-tokens` PVC is captured like every other `local-path` PVC, and its token file is an entry in the homelab restic gate's expected set.
-A restore is not a recovery path for it: the refresh token rotates every six hours, so a snapshot's copy is dead as soon as a later run refreshes, and the recovery is a `--auth` run.
+A restore is not a recovery path for it: the refresh token rotates on every run, every 15 minutes, so a snapshot's copy is dead as soon as a later run refreshes, and the recovery is a `--auth` run.
 The row's real job is to detect that the PVC stopped being captured.
 
 ### The line-protocol export
@@ -301,9 +301,8 @@ The row's real job is to detect that the PVC stopped being captured.
 A named bucket that does not exist is now a **named fatal error**: the pipeline `influx bucket list | awk` exits with awk's status, so a failed lookup used to leave the bucket ID empty and sail straight past `set -eu` into an opaque `export-lp` error.
 Consequence for ordering: run `make health-influx-bucket-bootstrap BUCKET=cloudflare` **before** the apply that adds `cloudflare` here, or the next night's export fails.
 
-**A new bucket is three edits, not two.**
-Create it, add it to the `for B in ...` list in `influx-export-lp.sh`, **and** raise `LP_EXPECTED` in `homelab/health/scripts/influx-backup.sh`.
-That last one is the denominator of the `buckets=n/m` the `health-influx-backup` heartbeat carries, and it is a literal because the bucket list lives in the other pod's script and cannot be read from the driver.
+**`LP_EXPECTED` is the third edit of the [three-edit rule](#influxdb-bootstrap).**
+It is the denominator of the `buckets=n/m` the `health-influx-backup` heartbeat carries, and it is a literal because the bucket list lives in the other pod's script and cannot be read from the driver.
 Nothing breaks if it drifts — the export already fails by name on a bucket it cannot find, so on the success path n always equals the real count — but a `buckets=7/6` in the heartbeat is the visible tell that somebody edited one and not the other.
 
 **InfluxDB restore drill:** `influx restore --full` self-defeats — it clobbers its own auth mid-restore.
@@ -609,7 +608,7 @@ Weight arrives here and in `apple_metrics`, deliberately, and the two are not de
 | Endpoint | `POST https://wbsapi.withings.net/measure`, `action=getmeas`, `category=1` |
 | Bucket | `withings`, **infinite** retention |
 | Measurement | `withings_measure_group`, one point per measure group; tags `person`, `grpid`, `deviceid` and `model`; one float field per measure, named by the rule below. No string field |
-| Image | `python:latest`, matching `cloudflare-analytics`, with `imagePullPolicy: Always`; no keel annotations on the CronJob |
+| Image | `python:3-alpine`, matching `cloudflare-analytics`, with `imagePullPolicy: Always`; no keel annotations on the CronJob |
 | Deadlines | `startingDeadlineSeconds: 600`, `activeDeadlineSeconds: 600`, `ttlSecondsAfterFinished: 259200` |
 | Monitoring | The `Withings-ingest` uptime-kuma push monitor: `up` on exit 0, `down` otherwise |
 
@@ -678,7 +677,7 @@ The measurement filter replaces it for a different reason: it scopes the waterma
 
 **A failed query is not an empty one.**
 An empty result means the bucket has never been written and the run seeds from `FIRST_RUN_START` (2009-01-01).
-A non-2xx, a 2xx carrying an InfluxDB error object, or an unparseable `_time` fails the run — treating a broken query as an empty bucket would re-backfill the whole account every six hours.
+A non-2xx, a 2xx carrying an InfluxDB error object, or an unparseable `_time` fails the run — treating a broken query as an empty bucket would re-backfill the whole account every 15 minutes.
 
 The query runs **before** the refresh, so an InfluxDB outage costs no token rotation.
 

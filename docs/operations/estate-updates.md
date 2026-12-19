@@ -133,7 +133,7 @@ Then find out whether the gap matters before acting.
 **Read the vendor's own manifests first** — an upstream that pins the component tells you the pin is deliberate, and an upstream that floats it tells you the version is not load-bearing.
 For a PostgreSQL extension, the upgrade scripts settle it: an empty script means the release changed only the library, so the fix is already live and the update is a relabel.
 Record which of the two it was, because the next reader inherits the same question.
-The worked case, the command and the estate's decision on it are step 5 of the upgrade runbook in [hindsight.md](hindsight.md).
+The worked case, the command and the estate's decision on it are in [pgvector catalog maintenance](hindsight.md#pgvector-catalog-maintenance).
 
 ## When to run a session out of band
 

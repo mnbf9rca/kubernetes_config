@@ -95,7 +95,8 @@ The usual install, reload and restart services are examples, not a whitelist.
 The persona's standing allowlist permission applies inside every daily update-assessment card despite its read-only text; no host policy classifies installs as authorized.
 The separate Hermes Home Assistant plugin stays disabled and `HASS_TOKEN` stays unset.
 Only the host runner resolves `daily_check.runner_secrets.onepassword.env` into a private credential mapping.
-The runner keeps its variable names private. Hal’s mail MCP process inherits the same token as `HAL_HA_MCP_TOKEN`.
+The runner reads `HAL_DAILY_RUNNER_HASS_URL` and `HAL_DAILY_RUNNER_HASS_TOKEN` from that private mapping.
+Hal’s mail MCP process inherits the same token as `HAL_HA_MCP_TOKEN`.
 The runner limits itself to a fixed set of reads even though its token also permits writes.
 
 Hal retains a writable scripts identity bind, an existing trust boundary rather than a read-only host sandbox.

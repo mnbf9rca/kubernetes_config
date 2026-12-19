@@ -18,7 +18,7 @@ Everything cluster-specific or procedural lives here, together with the reasons 
 | [operations/hindsight.md](operations/hindsight.md) | The `hindsight` namespace: the self-hosted memory backend for the Hermes profiles — topology, auth, the extraction LLM and its provider, the canary, upgrade and restore runbooks, the restore drill, key rotation, and the removal path |
 | [operations/estate-updates.md](operations/estate-updates.md) | How the estate gets patched: floating workloads, the pinned-image exception, Renovate scope, status checks and the image workflows, the Talos/Kubernetes version ledger, remote-base bumps and Omni etcd backups; the interactive session is the `/update-estate` skill |
 | [operations/hermes-vm.md](operations/hermes-vm.md) | The Hermes VM itself: lingering, triaging a DOWN `hermes-app-alive`, installing the kept components, `unattended-upgrades` with its automatic reboot, what the daily check does not watch, the trade the in-gateway cron job makes, the docker terminal sandboxes with their managed scope and per-profile mounts, the runbook for creating a profile, and the VM's own facts |
-| [operations/hal-daily-check.md](operations/hal-daily-check.md) | Hal’s 09:00 house check: end-to-end flow, explicit reply actions, morning and assessment mail, card retries, state, diagnostics, trials and code rollback from git |
+| [operations/hal-daily-check.md](operations/hal-daily-check.md) | Hal’s 09:00 house check: end-to-end flow, explicit reply actions, morning and assessment mail, card retries, state, diagnostics, trials and targeted code rollback |
 | [operations/safer-web-reader.md](operations/safer-web-reader.md) | The quarantined web-reader profile and its completion broker: the four-tool surface, the envelope contract, the deployed configuration baseline, and its verification record |
 | [operations/github-mirror.md](operations/github-mirror.md) | GitHub mirrors and JSON exports, B2 key separation, heartbeat verdicts, initialization, restore, cutover and unhide runbooks |
 | [operations/ha-databricks-export.md](operations/ha-databricks-export.md) | One-off sensor-history export to a Databricks raw volume: privacy exclusions, date-range reruns, verification and deletion |
@@ -56,7 +56,7 @@ kubernetes_config/
 │   ├── ops/                  # cluster-wide operational jobs (the daily Renovate update watcher)
 │   │   └── scripts/          # same pattern: real files + tests, via configMapGenerator
 │   ├── hindsight/            # Hindsight memory backend for the Hermes profiles (floating; alembic migrates on startup)
-│   │   └── scripts/          # nightly pg_dump + the 15-minute canary; mounted via configMapGenerator
+│   │   └── scripts/          # nightly pg_dump + the hourly canary; mounted via configMapGenerator
 │   └── backup/               # restic init Job + nightly CronJob (hostPath /var/mnt/ssd/local-path-provisioner)
 ├── vps/                      # Hetzner Talos cluster, same sub-layout (bootstrap/secrets/workloads/backup/ops/talos)
 ├── hermes-vm/                # files that live on the hermes VM, not in a cluster
