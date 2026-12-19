@@ -1189,6 +1189,5 @@ The refresh token lives a year and every successful run renews it.
 
 - Garmin points can't carry a `person` tag (upstream limitation of the v1-compat write path); Apple points get a hardcoded `person=rob` static tag instead of a real multi-person model.
   The Phase 2 facade / person-registry design is expected to absorb this.
-- Cloudflare Access service-token in front of the tunnel hostnames (the bearer token plus the Access app's email policy suffices for now; also the path to true end-to-end `Data MCP` monitoring — see [uptime-kuma.md](uptime-kuma.md)).
 - More Grafana Cloud alert rules (Phase 3).
 - PSA hardening from `baseline` to `restricted`.
