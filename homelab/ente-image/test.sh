@@ -19,7 +19,11 @@ printf '%064d  asset\n' 0 > sums
 if sh "$src/verify.sh" asset sums 2>/dev/null; then exit 1; fi
 cat > bin/ente <<'SH'
 #!/bin/sh
-[ "$CASE" != login ] || exit 1
+if [ "$CASE" = login ]; then
+    echo 'Error: this login has ended; log in again' >&2
+    exit 1
+fi
+[ "$CASE" != empty ] || exit 0
 echo '{"complete":true,"copies":{"completed":2,"expected":2,"pending":0},"failures":{"total":0,"conflicts":0}}' |
     jq 'if env.CASE == "partial" then .failures.total=1 else . end'
 SH
@@ -32,7 +36,12 @@ SH
 cat > bin/kopia <<'SH'
 #!/bin/sh
 case "$1 $2" in
-    "repository connect") exit 0 ;;
+    "repository connect")
+        if [ "$CASE" = real ]; then
+            exec "$REAL_KOPIA" repository connect filesystem --path="$POOL_ROOT/repo" \
+                --cache-directory="$KOPIA_CACHE_DIRECTORY" --no-check-for-updates --no-persist-credentials
+        fi
+        exit 0 ;;
     "snapshot create")
         [ "$CASE" != missing ] || exit 0
         if [ "$CASE" = real ]; then exec "$REAL_KOPIA" "$@"; fi
@@ -68,6 +77,7 @@ check_run() {
     : > calls
     rc=0
     CASE=$1 sh "$src/run.sh" "$2" || rc=$?
+    if grep -q fixture calls; then echo "token on curl argv" >&2; exit 1; fi
     if [ "$3" = down ]; then [ "$rc" != 0 ]; else [ "$rc" = 0 ]; fi
     if [ "$3" = silent ]; then
         [ ! -s calls ]
@@ -77,6 +87,8 @@ check_run() {
     fi
 }
 check_run login export down
+grep -qx "msg=result=down stage=login" calls
+check_run empty export down
 check_run partial export down
 check_run good export silent
 check_run missing backup down
