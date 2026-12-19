@@ -82,7 +82,7 @@ tinyproxy was on that list until September 2, 2026, when it returned in its own 
 
 cloudflared was retired from the downloads-era stack but remains in `homelab/bootstrap/cloudflared/` for the whole homelab.
 The connector runs in the `cloudflared` namespace with tunnel UUID `1a4245a3-5264-420c-9893-b45ff25a0214`, separate from the VPS `cynexia-vps` tunnel.
-Its Cloudflare display name is `cynexia-homelab`; the 2026-10-09 name change kept the UUID and credentials.
+Match the tunnel by UUID in Cloudflare. Renaming it does not rotate credentials.
 The legacy 1Password **DOCUMENT** item `health-cloudflared` is retrieved by ID through `make create-homelab-cloudflared-secret` (`op document get`, not `op read`).
 The tunnel serves origins in `health`, `proxy`, `homepage` and the Hermes VM.
 After editing its ConfigMap routes, restart `deploy/cloudflared` in the `cloudflared` namespace because the config uses a `subPath` mount.
@@ -159,7 +159,7 @@ The exporter uses the gateway ARP snapshot, which is cached for 30 seconds, and 
 If the Netdisco query fails, the import still returns gateway rows without parent enrichment; if the gateway call fails, it returns 503 with no partial inventory.
 During a Netdisco pod restart the whole REST feed is unavailable until the pod returns. ICMP continues checking known IPs, but MAC-only devices may briefly show Down or Disconnected.
 The gateway retains an ARP entry for about 20 minutes after contact (`net.link.ether.inet.max_age=1200` on 2026-10-09), so a departed device can linger in the import for that long.
-Dnsmasq leases last 4000 seconds, so a departed DHCP client may retain a DNS name for up to 66 minutes 40 seconds after its last renewal.
+Check the Dnsmasq lease duration before treating a DNS name as evidence that a client is still present.
 An access-port row asserts presence until Netdisco marks it inactive on a later macsuck, so a departed device's Down alert can lag switch MAC aging plus a five-minute collection interval and the five-minute import interval.
 ICMP-silent devices may be slow to change presence state.
 The gateway mDNS repeater is enabled on all three VLANs, but the image's Avahi lookup resolved zero names from a normal pod; `AVAHISCAN` stays off.
@@ -192,13 +192,13 @@ The `under-stairs` AP22 (`192.168.17.209`) and `first-floor` (`192.168.17.199`) 
 
 Netdisco reports `first-floor` (`192.168.17.199`) as the neighbour on the lounge GS1900 uplink, `GigabitEthernet1`. The lounge uplink likely connects to the Zyxel and receives the forwarded `first-floor` LLDP announcement there. The cable has yet to be traced. Do not add a manual CRS309-to-lounge link or a pseudo-device in Netdisco.
 
-The CRS309 learns about 60 MAC addresses behind `POE`. The Secret-backed `deployment.yml` sets `macsuck_no_deviceports` for that port alone so upstream MAC rows cannot displace polled edge locations. Netdisco shows no switch port for devices connected directly to the Zyxel or for Wi-Fi clients of either access point on the Zyxel. It still locates devices on the polled lounge GS1900 at their individual ports. Discovery resets the `is_uplink` database flag on CRS309 `POE`. The MAC exclusion persists across discovery.
+The CRS309 learns downstream MAC addresses behind `POE`. The Secret-backed `deployment.yml` sets `macsuck_no_deviceports` for that port alone so upstream MAC rows cannot displace polled edge locations. Netdisco shows no switch port for devices connected directly to the Zyxel or for Wi-Fi clients of either access point on the Zyxel. It still locates devices on the polled lounge GS1900 at their individual ports. Discovery resets the `is_uplink` database flag on CRS309 `POE`. The MAC exclusion persists across discovery.
 
-At publication, Netdisco archived 60 stale `POE` node rows with `active=false` and retained their history. Avoid `expire-nodes -d 192.168.17.11 -p POE` for this cleanup. It also archives valid edge rows that share those MAC addresses. Devices behind other unpolled access points appear at the nearest polled uplink.
+Avoid `expire-nodes -d 192.168.17.11 -p POE` for stale uplink rows. It also archives valid edge rows that share those MAC addresses. Devices behind unpolled access points appear at the nearest polled uplink.
 
-Marantz is on lounge `GigabitEthernet2` and Prusa is on Study `Port4`. APC and iLO are on CRS326 `Port18` and `Port24`, respectively. The garage GS1900 connects fox-watch on `GigabitEthernet6`. Netdisco records the garage LAG as a logical link. Confirm the member-port pairings at the switches before adding individual links. SwOS does not expose LLDP or map the observed LAG bridge-port IDs to ifIndex, so bonded-host ports may be absent.
+Look up device ports in Netdisco. Confirm LAG member pairings on the switches before adding links. SwOS does not expose LLDP or reliably map LAG bridge-port IDs to ifIndex, so bonded-host ports may be absent.
 
-PostgreSQL 18 stores data under `/var/lib/postgresql/18/docker` on `netdisco-postgres-data`. The `netdisco-pg-dump` CronJob writes an atomic gzip SQL dump to `netdisco-dumps` at 02:25Z, keeps seven files, and pushes to the `netdisco-pg-dump` uptime-kuma monitor. The 03:00 restic sweep copies that PVC; its expected/fresh gate requires ≥360,000 B and <30h. To restore, recover one `netdisco-*.sql.gz` from a restic snapshot to the workstation. In a shell with `set -o pipefail`, run `gzip -dc <dump> | kubectl --context cynexia-homelab -n netdisco exec -i deployment/netdisco -c postgres -- psql -v ON_ERROR_STOP=1 -U netdisco -d netdisco`. The in-pod socket authenticates locally without printing a password. Then `kubectl --context cynexia-homelab -n netdisco rollout restart deployment/netdisco` and verify the login and device count. The dump uses `--clean --if-exists`, so it replaces database objects.
+PostgreSQL 18 stores data under `/var/lib/postgresql/18/docker` on `netdisco-postgres-data`. The `netdisco-pg-dump` CronJob writes an atomic gzip SQL dump to `netdisco-dumps` at 02:25Z, keeps seven files, and pushes to its [Kuma push monitor](uptime-kuma.md#monitor-list). The 03:00 restic sweep copies that PVC; its expected/fresh gate requires ≥360,000 B and <30h. To restore, recover one `netdisco-*.sql.gz` from a restic snapshot to the workstation. In a shell with `set -o pipefail`, run `gzip -dc <dump> | kubectl --context cynexia-homelab -n netdisco exec -i deployment/netdisco -c postgres -- psql -v ON_ERROR_STOP=1 -U netdisco -d netdisco`. The in-pod socket authenticates locally without printing a password. Then `kubectl --context cynexia-homelab -n netdisco rollout restart deployment/netdisco` and verify the login and device count. The dump uses `--clean --if-exists`, so it replaces database objects.
 
 ### The `ops` namespace
 
@@ -229,7 +229,7 @@ Three things about this namespace are deliberate and should survive a refactor:
 - **Removal is one commit,** with a long list in it.
   Drop `- ops` from `homelab/kustomization.yaml`, `rm -r homelab/ops/`, remove the namespace block, remove every `OPS_*` variable from `.env.tpl` and from both Makefile lists — `OPS_KUMA_UPDATE_TOKEN` and `OPS_KUMA_KEEL_TOKEN`, plus `OPS_HC_UPDATE_UUID` for as long as that retired line is still wired; grep rather than working from a list here — and from `scripts/check-ping-bodies.py` remove **both** `REQUIRED_TARGETS` entries (`update-watch.py` and `keel-fresh.sh`), **every name in that file's `update-watch.py` block of `PY_VALUE_ALLOWLIST`** — no count is written here, because it read "eight" while the block held nine, and a stale count leaves names on a security allowlist for code that no longer exists — and `PUSH_URL` from `DENY_VARS`.
   Then apply, `kubectl delete namespace ops` — which takes the `keel-fresh-state` PVC with it — and delete the `keel` **Service** in the `keel` namespace, which exists only to serve `keel-fresh` and survives deletion of the `ops` namespace.
-  Finally retire both instruments: the `homelab-update-watch` *and* `homelab-keel-fresh` uptime-kuma push monitors — both push monitors since August 26, 2026 — then delete both 1Password items.
+  Retire the update watcher and Keel freshness monitors in Kuma, then delete their 1Password items.
 
   Removing only `keel-fresh` and keeping `update-watch` is the same list minus the `OPS_KUMA_UPDATE_TOKEN`, `update-watch.py` and `PY_VALUE_ALLOWLIST` items, and without deleting the namespace.
 
@@ -277,7 +277,6 @@ Both now ping healthchecks.io — after the 2026-08-26 migration they are the on
 
 ## Jottacloud backup and restore
 
-Archive completed its first full backup and B2 restore drill on 2026-11-03; its CronJob is active.
 The existing Synced job continues unchanged.
 Both jobs use `ghcr.io/mnbf9rca/jottacloud-backup:latest`, with independent data and config PVCs in `jottacloud-backup`.
 
@@ -290,11 +289,7 @@ The Archive directory is owned by 1999:1999 with mode 0750 and uses the existing
 Its 2Ti PV capacity is a declaration, not a reservation or quota; check pool headroom before a large download.
 Synced runs at 00:45, 06:45, 12:45 and 18:45 UTC; Archive runs at 03:45, 09:45, 15:45 and 21:45 UTC.
 Normal runs start three hours after Synced; unusually long runs can overlap.
-The initial Archive source measured 156.4 GiB; a 64 MiB download sample took 12.7 seconds.
-Four times the scaled download duration plus six hours for upload and housekeeping gives a 42-hour bootstrap deadline (`activeDeadlineSeconds: 151200`).
-The manual bootstrap ran from 16:53:57Z to 19:32:58Z on 2026-11-03 (9541 seconds).
-Twice that duration rounded up to a whole hour gives the scheduled six-hour deadline (`activeDeadlineSeconds: 21600`).
-The manual bootstrap ran outside an Archive schedule tick while its CronJob was suspended; its larger bound remained in place.
+For a bootstrap, allow four times the projected download duration plus six hours for upload and housekeeping. Run outside a schedule tick with the CronJob suspended. The six-hour scheduled deadline comes from doubling the bootstrap duration and rounding up.
 Both manual and scheduled Jobs have a one-day TTL.
 
 Archive has its own bucket-scoped B2 key, Kopia password and maintenance identity, `backup@jotta-archive-backup-client`.
@@ -348,9 +343,6 @@ The drill restores ciphertext from B2, compares it with the NFS file and then de
 Do not mount the live rclone config or heartbeat settings in the helper.
 Do not run the image's backup entrypoint.
 The 5Gi temporary volume must hold both ciphertext and plaintext.
-On 2026-11-03, the first Archive drill restored `tellmegen/ULXEDCB23163.sha256.bin` (401 ciphertext bytes) from snapshot `789e48666766b9796b8ba0966fa4ab7d`, root `k286288079283d8d9fdc770dc1ee1503b`.
-`cmp` matched the NFS ciphertext; authenticated decryption succeeded and produced 353 plaintext bytes.
-The helper used a read-only Kopia client, made no Jottacloud call, and was disconnected and deleted with its temporary data afterward.
 No prior Synced restore drill is claimed.
 
 ## Node network
@@ -436,8 +428,7 @@ On the Proxmox host:
 
 ### Hermes VM configuration layout and secrets
 
-These rules hold for **every** Hermes plugin and profile on VM 103.
-They were learned while wiring hindsight (2026-08-24), and they bind any future integration:
+For operator-managed integrations, check the target profile on VM 103. Its live settings take precedence over dated repository snapshots. The Hindsight rollout exposed these hazards.
 
 - **Plugin config resolves per `HERMES_HOME`, which makes it per PROFILE.**
   A profile is a separate Hermes home directory, so profile `<name>` reads `~/.hermes/profiles/<name>/<plugin>/config.json`.
@@ -481,7 +472,6 @@ Facts verified on the VM and against the upstream docs (https://hermes-agent.nou
 
 - The zip covers the entire `~/.hermes` home: `config.yaml`, `.env`, `auth.json`, `mcp-tokens/`, `state.db`, sessions, memories, skills, plugins, cron, all profiles, and the bundled node runtime.
   It excludes the `hermes-agent/` checkout, `backups/` itself (which is why the wrapper stages there — the staged copy can never recurse into the next night's zip), `state-snapshots/`, checkpoints, and SQLite sidecar files.
-  Measured 2026-08-24: 203 MB compressed from 572 MB, in about 23 seconds.
 - It is safe against live services: `state.db` is copied with SQLite's `backup()` API, so both systemd user units keep running.
   Only **restore** requires stopping them.
 - **Never pass `-q`/`--quick`**: it snapshots only `config.yaml`, `state.db`, `.env`, auth and cron — it drops profiles, skills and `mcp-tokens/`, which are exactly the irreplaceable set.

@@ -113,7 +113,7 @@ Do not add a monthly approval window.
       **Read every resource it names.**
       Confirm only the image lines you expect have moved.
       Apply gate 3 to anything else.
-- [ ] If this pull request changes a standalone `kind: Job` - not a CronJob; today that is `homelab/backup/restic-init-job.yaml` and `vps/backup/restic-init-job.yaml` - clear the completed Job before you apply.
+- [ ] If this pull request changes a standalone `kind: Job`, clear the finished Job before applying. CronJob children get unique names.
       A Job's `spec.template` is immutable and `restic-init` sets `ttlSecondsAfterFinished: 86400`, so for a day after any apply recreates it, a second apply that moves its image fails on that one resource - and `kubectl apply` continues past the failure, leaving the tree half-updated with a non-zero exit as the only sign (the TTL rule in `AGENTS.md`).
       A session that applies twice in one afternoon hits this; one that runs a few times a year finds the Job already collected:
 
@@ -181,7 +181,7 @@ A `LAST` older than one period means the schedule stopped firing - report it, an
 
 Skip this step for a cluster whose etcd backup failed the Step 0 assertion.
 
-**Read the control-plane count out of the ledger in [estate-updates.md](../../../docs/operations/estate-updates.md#the-version-ledger) before you plan an upgrade, and confirm it against the cluster.**
+**Read [versions and control-plane membership](../../../docs/operations/estate-updates.md#versions-and-control-plane-membership) from Omni and the nodes before planning the upgrade.**
 Do not carry a remembered number: the VPS control plane grew from one node to three, and the count decides what kind of operation this is.
 
     kubectl --context <ctx> get nodes -l node-role.kubernetes.io/control-plane
@@ -217,9 +217,7 @@ Do not carry a remembered number: the VPS control plane grew from one node to th
       A non-zero `outofsync` after a Kubernetes upgrade means the data-plane components - kube-proxy, the CNI and CoreDNS - have not moved with the control plane, so read it as a version gap rather than a queue and sync it in the session that created it: [Bootstrap manifests](../../../docs/operations/estate-updates.md#bootstrap-manifests), which also carries the one-liner that collapses the backlog to the lines that actually differ.
       Do not run `talosctl get manifests -o yaml` unfiltered to inspect the sources - it embeds the bootstrap-token Secret.
 - [ ] Verify: `kubectl --context <ctx> get nodes -o wide` shows the new versions and the node `Ready`; every namespace's pods return to Running.
-- [ ] Update the version ledger in `docs/operations/estate-updates.md` - the versions, the control-plane counts and node names, and the "Confirmed" date, even when nothing moved.
-      Commit it on a branch, `git push -u origin HEAD`, `gh pr create --fill`, then squash-merge it.
-      There is nothing to apply: it is documentation.
+- [ ] Compare the booted versions and control-plane membership with Omni again. Report discrepancies in the session handover.
 
 If a node is stuck, wait first: `Rebooting` and `Installing` mean the upgrade is still running.
 Then read `omnictl machine-logs <machine-id>`, then the serial console; Talos allows no SSH.

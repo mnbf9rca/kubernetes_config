@@ -14,7 +14,7 @@ There is no schedule, cluster workload, Home Assistant installation or source wr
 
 Files use Zstandard-compressed Parquet at `<dataset>/date=YYYY-MM-DD/part.parquet` beneath `/Volumes/workspace/home_assistant/raw`.
 Each time-series dataset has one file per UTC day; entities has one snapshot file.
-The datasets cover different spans: retained states began in August 2026, while long-term statistics began in November 2022.
+State and long-term statistics retention can differ. Check each dataset separately.
 The local manifest records the exact range, cutoff, counts, bytes, admission decisions and verification result for each execution.
 
 The export excludes every domain except `sensor`.

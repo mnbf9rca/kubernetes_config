@@ -77,8 +77,6 @@ Two pieces of VM-side state make the dashboard work behind the tunnel (on `herme
 - `Environment=FORWARDED_ALLOW_IPS=*` in the `hermes-dashboard` systemd user unit. cloudflared runs off-host, so uvicorn must be told to trust `X-Forwarded-*` headers or cookies lose their `Secure` flag.
   The wildcard means any LAN client can spoof forwarded headers (they feed the login rate-limiter and audit log); accepted — tighten to the cluster egress IP if it matters.
 
-`.bak-hermes-tunnel` copies of both edited files sit beside the originals.
-
 **Hermes profiles are fully isolated homes.**
 Each profile (for example `~/.hermes/profiles/emh/`) has its own `mcp-tokens/` directory, so MCP auth is per-profile: a new profile inherits nothing from the main profile's `~/.hermes/mcp-tokens/` and re-runs dynamic client registration from scratch.
 To renew health-data access, open [Hermes Webapp](https://hermes-web.cynexia.com), select the **emh** profile and open **Health-data** under **Connections**.
@@ -100,25 +98,23 @@ The Cloudflare Access application `grafana` and the DNS record are retired by ha
 ## MCP behind Cloudflare Access
 
 Since 2026-08-22 the InfluxDB MCP server is a plain single-container Deployment + Service (`influxdb-mcp`, port 3000) and **auth lives entirely at the Cloudflare edge**: an Access app on `mcp.cynexia.com` with Managed OAuth — RFC 8414/9728 metadata served by Access, dynamic client registration enabled.
-As of 2026-12-18, access tokens last 15 minutes and the OAuth grant lasts 730 hours (about 30 days).
+Read access-token and grant lifetimes on the Cloudflare Access application for `mcp.cynexia.com`. Check the grant before asking for another interactive login.
 The app's only policy is `allow_cynexia_com`, which requires `email_domain: cynexia.com`.
-Identity providers (account state as of 2026-08-23): the app accepts all of the account's identity providers (`allowed_idps: []` means "all"); the account has exactly two — one-time PIN and Cloudflare — and the `allow_cynexia_com` policy lists both as login methods.
+Check the account’s identity providers and the policy’s login methods together. An empty `allowed_idps` list admits all configured providers.
 
 Dynamic client registration is gated by a **redirect-URI allowlist** (`oauth_configuration.dynamic_client_registration.allowed_uris` on the Access app).
 A client whose callback is not listed gets `400 invalid_client_metadata: "redirect_uri is not allowed by the account configuration"` at registration — this is what blocked the Hermes agent until 2026-08-22.
-As of 2026-12-18, `health-data-mcp` allows four redirect patterns.
+Read that field before changing it and preserve other approved entries. For a rebuild, restore the following callback patterns.
 
 - `https://claude.ai/api/mcp/auth_callback`
 - `https://claude.com/api/mcp/auth_callback`
 - `https://hermes.cynexia.com/api/mcp/oauth/callback/*` (dashboard)
 - `https://hermes-web.cynexia.com/api/mcp/oauth/callback/*` (Webapp)
 
-The trailing `/*` covers the server name.
-Access also allows any localhost or loopback callback.
+Compare the client’s exact callback with the pattern. The Hermes wildcard covers the server name. Loopback callbacks have a separate exception.
 **Every new MCP client host needs its callback added**, by a GET-then-full-PUT of the app.
-Like everything else about this app, the list is account-side state this repo cannot restore: re-creating the Access app means re-entering it.
+The repository cannot provision the account-side allowlist. Re-enter it when rebuilding the Access app.
 This setup replaced the Pomerium proxy (daily re-auth from its 14h session expiry; DCR disabled, locking out non-allowlisted MCP clients).
-The retired Google OAuth client is kept until 2026-08-29 as a fallback; delete it after that if nothing has needed it.
 
 **An IP-bypass Access policy on a Managed OAuth app silently breaks OAuth bootstrap** for every client egressing from that IP: the MCP SDK only starts an OAuth flow when it receives a 401 challenge, and a bypassed request reaches the origin with 200, so no flow ever starts.
 Clients that already hold tokens keep working — token refresh goes directly to `cynexia.cloudflareaccess.com`'s token endpoint, which the bypass never touches — so the failure appears only for **fresh** token stores.
@@ -133,7 +129,7 @@ Interactive access is `allow_cynexia_com` everywhere; the four monitored apps ad
 See [uptime-kuma.md](uptime-kuma.md#the-cloudflare-access-trap).
 
 The Access application for `mcp.cynexia.com` is named `health-data-mcp`, and it carries **no bypass policy at all** — only `allow_cynexia_com`.
-This is deliberate, for two reasons: every vantage, including home and the VPS, gets the 401 that bootstraps MCP OAuth, and the `Data MCP` uptime-kuma monitor's pinned `["401"]` stays truthful when probing from the VPS's Hetzner IP.
+This is deliberate, for two reasons: every vantage, including home and the VPS, gets the 401 that bootstraps MCP OAuth, and the MCP edge uptime-kuma monitor's pinned `["401"]` stays truthful when probing from the VPS's Hetzner IP.
 **Do not attach any bypass policy, or any service-token policy, to this app.**
 
 The origin is authless in HTTP mode and does not validate the `Cf-Access-Jwt-Assertion` header Access injects — accepted deliberately: Pomerium fronted the same authless origin, which ignored its injected identity too.
@@ -142,7 +138,7 @@ The tunnel is the only path in from the internet, and Access gates the hostname.
 **RESIDUAL RISK — the gate fails OPEN.**
 The old gate was committed here and failed closed (no Pomerium → 502).
 The new gate is Access dashboard/API state tracked nowhere in this repo: delete or disable the app and cloudflared serves the authless origin raw to the internet, silently — and a rebuild from this repo (`make apply-homelab` + `make route-homelab-dns`) republishes the hostname with no guarantee the app still exists.
-After any rollback, rebuild or account-side change, `curl -s -o /dev/null -D - https://mcp.cynexia.com/mcp` must return 401 before the hostname is trusted; the `Data MCP` uptime-kuma monitor is pinned to exactly `["401"]` so a naked origin alarms ([uptime-kuma.md](uptime-kuma.md)).
+After any rollback, rebuild or account-side change, `curl -s -o /dev/null -D - https://mcp.cynexia.com/mcp` must return 401 before the hostname is trusted; the MCP edge uptime-kuma monitor is pinned to exactly `["401"]` so a naked origin alarms ([uptime-kuma.md](uptime-kuma.md)).
 
 In-cluster exposure is unchanged in kind from the 2026-08 sidecar era: flannel does not enforce NetworkPolicy, and pod-IP:3000 was already reachable from any pod with the 0.2.0 listener.
 The image is built for **`linux/amd64` only**; an arm64 node would fail to pull it.
@@ -157,7 +153,7 @@ Reinstate a NetworkPolicy if the CNI is ever swapped to Cilium.
 That is why the guidance is a tool and not a resource, and it is why re-minting the read token with `--read-orgs` makes `influxdb://orgs` answer correctly without closing the discovery gap.
 Nothing was blocked meanwhile either: `query-data` accepts the org **id** as well as the name, and the id is on every bucket in `influxdb://buckets`.
 With the org known, agents are self-sufficient through `query-data`: `buckets()` lists the readable buckets, and `import "influxdata/influxdb/schema"` with `schema.measurements(bucket: ...)`, `schema.measurementFieldKeys(...)` and `schema.measurementTagKeys(...)` discovers the schema.
-The out-of-band Hermes skill that used to supply the org is deleted: it reached one profile on one VM, and the tool reaches every client.
+Supply the org through the server tool so clients need no profile-specific workaround.
 Server-side improvements (an org default, a list-buckets tool, MCP instructions) are tracked in this repo's issue #47.
 
 ### Where the image comes from, and the guidance tool
@@ -218,11 +214,11 @@ Token extraction uses `--json | jq -r .token`, not `--hide-headers` plus awk col
 
 Three choices the target makes, which its comment no longer has room for:
 
-- **Retention is `-r 0`, infinite.** These buckets exist to outlive the source they copy from — Cloudflare's 31-day edge analytics window is the sharpest case — so expiring the copy would defeat the pipeline.
+- **Retention is `-r 0`, infinite.** These buckets exist to outlive the source they copy from — Cloudflare's edge analytics window is the sharpest case — so expiring the copy would defeat the pipeline.
 - **The ingest token reads as well as writes.** Each polling job reads its progress from its own bucket before writing: Cloudflare uses commit markers and Withings uses measurement timestamps. The Apple ingester is the exception and no flow re-mints it. The `withings_flags` token also reads and writes its queue, shared only by MCP and ingest.
 - **The shared read token is not touched.** It reads every bucket in the organization, present and future, so a new bucket is visible to Grafana Cloud and the MCP connector with no re-mint.
 
-**A new bucket is three edits, not one.** Create it with the target, add its name to the explicit `for B in ...` list in `homelab/health/scripts/influx-export-lp.sh`, and raise `LP_EXPECTED` in `homelab/health/scripts/influx-backup.sh`. A bucket missing from the export list is silently never exported; a bucket in that list that does not exist fails the nightly job by name, so create it **before** the apply that adds it; and a stale `LP_EXPECTED` shows up as a visibly wrong `buckets=n/m` in the `health-influx-backup` heartbeat and nothing worse. Nothing mechanical enforces this rule — the target's last line prints it at the moment it applies.
+**A new bucket is three edits, not one.** Create it with the target, add its name to the explicit `for B in ...` list in `homelab/health/scripts/influx-export-lp.sh`, and raise `LP_EXPECTED` in `homelab/health/scripts/influx-backup.sh`. A bucket missing from the export list is silently never exported; a bucket in that list that does not exist fails the nightly job by name, so create it **before** the apply that adds it; and a stale `LP_EXPECTED` shows up as a visibly wrong `buckets=n/m` in the backup job heartbeat and nothing worse. Nothing mechanical enforces this rule — the target's last line prints it at the moment it applies.
 
 ### The shared read token
 
@@ -236,7 +232,7 @@ influx auth create -o cynexia --read-buckets --read-orgs -d "mcp+grafana read-on
 
 **After that mint, no bucket addition ever touches this token again.** The three per-bucket bootstrap targets that preceded it existed almost entirely to re-mint it with one more `--read-bucket` id, and they are deleted.
 
-The token it replaced — auth id `114494b86671e000`, the old per-bucket read token — was **deleted on September 4, 2026**, after the new value had been pasted, applied, rolled to the two Deployments and verified. That ordering is the one below, and it is the reason the old auth outlived the new one by a few minutes rather than the other way round.
+Keep the old authorization until both Deployments have rolled and the new token works for every consumer.
 
 It has **three** consumers, and each takes the new value a different way.
 `influxdb-mcp` is a Deployment and needs a restart.
@@ -255,13 +251,12 @@ If it is ever replaced, the ordering is not a preference: paste over the existin
 
 **`--read-buckets` covers `_monitoring` and `_tasks` as well.** Those hold InfluxDB's own task and check logs and no user data, and nothing in this estate writes tasks or checks. No action; it is recorded so nobody rediscovers it as a surprise.
 
-### Already done — this is what ran, on the dates it ran
+### Bootstrap from an empty database
 
-Kept verbatim so it can be replayed if a rebuild ever starts from an **empty** InfluxDB rather than from a restore. The ordinary recovery path is `influx restore` of the nightly native backup, which brings buckets, DBRP mappings and authorization records back together, so none of this is needed after a restore.
+Skip this after `influx restore`. The native backup restores buckets, DBRP mappings and authorizations together.
 
 ```bash
-# The shared read token (September 4, 2026). No target and no other committed
-# file holds this command; three consumers depend on it.
+# Shared read token for MCP and Grafana. Run privately and save the result in the vault.
 influx auth create -o cynexia --read-buckets --read-orgs -d "mcp+grafana read-only (org-wide)"
 
 # The Garmin v1-compat mapping and user, at namespace bootstrap. garmin-grafana
@@ -302,12 +297,11 @@ A named bucket that does not exist is now a **named fatal error**: the pipeline 
 Consequence for ordering: run `make health-influx-bucket-bootstrap BUCKET=cloudflare` **before** the apply that adds `cloudflare` here, or the next night's export fails.
 
 **`LP_EXPECTED` is the third edit of the [three-edit rule](#influxdb-bootstrap).**
-It is the denominator of the `buckets=n/m` the `health-influx-backup` heartbeat carries, and it is a literal because the bucket list lives in the other pod's script and cannot be read from the driver.
+It is the denominator of the `buckets=n/m` the backup job heartbeat carries, and it is a literal because the bucket list lives in the other pod's script and cannot be read from the driver.
 Nothing breaks if it drifts — the export already fails by name on a bucket it cannot find, so on the success path n always equals the real count — but a `buckets=7/6` in the heartbeat is the visible tell that somebody edited one and not the other.
 
 **InfluxDB restore drill:** `influx restore --full` self-defeats — it clobbers its own auth mid-restore.
 Use scoped `influx restore --bucket <name>` instead.
-First drill passed 2026-07-26.
 Quarterly drills must also exercise the still-untested disaster-recovery path: `--full` onto a brand-new, never-`setup` instance.
 
 ### Grafana Cloud over PDC, not a restore runbook
@@ -351,13 +345,11 @@ That is a `FATAL:` line when `influx-backup.sh` or one of the scripts it runs re
 Do not expect a particular shape: read the tail.
 The heartbeat carries `failed_step=` whenever the script exited normally, which is every failure except a kill — an out-of-memory kill, a node eviction or the active deadline leaves no exit trap to run and so no push at all, which is what turns the monitor DOWN by silence instead.
 
-**A manual dump pushes to `health-influx-backup`.**
+**A manual dump also sends a backup heartbeat.**
 The Job inherits the CronJob's pod spec, push URL included, so the monitor's heartbeat history shows the manual run alongside the nightly ones.
 That is expected; do not read it as an out-of-schedule nightly backup.
 
-**The wait is 600 seconds, and that number is measured.**
-The two retained nightly runs took 26 and 25 seconds start to completion, and a timed run of the target itself took 27 — a manual `--from=cronjob/` Job behaves like a scheduled one.
-So the wait is roughly twenty times the observed span — room for a cold image pull and for years of growth, and still far below the CronJob's own `activeDeadlineSeconds` of 3600, which is what kills a hung run.
+The 600-second wait allows for a cold pull and growth while leaving the CronJob’s own deadline to kill a hung run.
 If the wait expires, the target says so, leaves the Job in place to be inspected, and exits non-zero.
 It never reports a dump it did not watch finish.
 
@@ -380,7 +372,7 @@ A temporary pinned image needs its keel annotations removed.
 `homelab/health/cloudflare-analytics.yaml`.
 Hourly CronJob at `37 * * * *` that copies Cloudflare edge traffic data and page-load beacon data into the `cloudflare` bucket before Cloudflare deletes them.
 
-Cloudflare keeps a bounded window of analytics: **31 days** of per-zone edge requests and **184 days** of account-level page-load beacons, as measured on 2026-10-21 (the job was written when the edge window was 8 days and a query could not span more than a day; both have since widened, so the script reads the live figures from the GraphQL settings node on every run instead of assuming them).
+Cloudflare retains edge requests and page-load beacons for bounded periods. Read each dataset’s retention and maximum query span from the GraphQL settings node. Both can change independently of the job.
 That window answers "what is happening right now" and is useless for "was this normal?", the question a webshell sweep raises.
 This job is the retention fix; nothing about the Cloudflare configuration changes, and the token is read-only.
 
@@ -393,7 +385,7 @@ This job is the retention fix; nothing about the Cloudflare configuration change
 | Bucket | `cloudflare`, **infinite** retention, raw hourly rows, no downsampling |
 | Measurement `http_requests` | Tags `zone`, `host`, `path`, `status`, `country`, and since 2026-10-20 `method`, `bot_category` (Cloudflare's `verifiedBotCategory`, empty stored as `none`), `security_source` (`securitySource`) and `client` (`uptime-kuma` for a `Uptime-Kuma/` user agent, `other` for everything else; the raw user agent is never stored), and since 2026-10-21 `content_type` (`edgeResponseContentTypeName`, empty stored as `none`); fields `count`, `sample_interval`. Points older than the re-ingest floor described below lack the newer tags. A referrer tag was planned and is not possible on this plan: `clientRefererHost` is refused (`code: authz`) and is absent from the dataset's `availableFields`; referrers come from the beacon |
 | Measurement `page_loads` | One point per hour per `host` (`requestHost`), `path` (`requestPath`, truncated exactly as the edge path is, `FULL_PATH_HOSTS` included), `referer_host` (`refererHost`, empty stored as `none`), `country` (`countryName`) and `device` (`deviceType`), plus the constant tag `source=beacon`; fields `count` (page loads), `visits` (`sum.visits`) and `sample_interval`. `refererPath` is never requested. Every host that is `family-foqos.app` or beneath it is dropped before the write, by operator ruling. Only hosts that carry the Cloudflare beacon script appear at all |
-| Monitoring | The `homelab-cloudflare-analytics` uptime-kuma push monitor: `up` on exit 0, `down` otherwise |
+| Monitoring | Kuma push on exit with `up` for success and `down` for failure |
 
 Two bookkeeping measurements share the bucket: `ingest_status` (one point per stream per committed chunk, tagged `source=cloudflare,zone=<zone>` for an edge stream and `source=beacon` for the beacon; points from before 2026-10-20 carry no `zone` tag and were one marker for every zone) and `ingest_gap` (see below).
 
@@ -424,9 +416,8 @@ That may replay existing data, but it never uses a later traffic point to skip a
 Missing markers cannot establish the completeness of history Cloudflare no longer holds.
 
 **The retention floor is read, not assumed.**
-Each run makes one GraphQL settings query (`viewer.zones.settings.httpRequestsAdaptiveGroups.notOlderThan` for the first zone, applied to all because every zone is on the same plan, and `viewer.accounts.settings.rumPageloadEventsAdaptiveGroups.notOlderThan` for the beacon), subtracts it from the run's start, rounds **down** to the hour and adds a two-hour margin.
+Each run makes one GraphQL settings query (`viewer.zones.settings.httpRequestsAdaptiveGroups.notOlderThan` for the first zone, applied to all on the assumption that the plans match, and `viewer.accounts.settings.rumPageloadEventsAdaptiveGroups.notOlderThan` for the beacon), subtracts it from the run's start, rounds **down** to the hour and adds a two-hour margin.
 The floor is therefore constant across a clock hour and starts between one and two hours inside Cloudflare's window (the rounding gives back up to 59 minutes of the margin), so a run that takes most of an hour never straddles it whatever minute it starts at; a query that does straddle it is refused loudly (`code: quota`, "cannot request data older than"), not truncated, which fails that stream for the run, and a stream with no watermark then skips that hour silently next run.
-Measured on 2026-10-21 at 18:18:48 UTC: `notOlderThan` 2,678,400 s (31 days) for the edge and 15,897,600 s (184 days) for the beacon; the hour 2026-09-20T19:00Z returned 64 rows for `cynexia.com` and 18:00Z was refused.
 The zone-less `ingest_status` marker written before 2026-10-20 was used as a floor on the first enumerated run, to stop the two already-covered zones re-fetching their history, and it lifted the 19 new zones past the hours their first run had not reached: 14:46 to 19:00 UTC on 2026-10-20 were never fetched for them, and hour 14 is partial.
 The floor is gone; those hours are recoverable only by deleting the new zones' points from 14:46:14 UTC onward so the next run rewinds to 12:00 and refetches them, which is the operator's call.
 
@@ -448,7 +439,7 @@ Chunks stay under a day even though the settings node now allows 30-day edge and
 Each stream's chunks are committed oldest-first; a failed chunk ends that stream for the run and the other streams carry on, so a zone that fails every run cannot starve the zones sorted after it.
 Because the watermark is per stream, the failed stream resumes from its last committed chunk next run and no watermark can move past hours it never fetched; the run still exits non-zero with `verdict=failed`, naming the first failure.
 The first run after a stream appears is the expensive one: up to 8 chunks for a zone, or as many as the budget allows for the beacon, one call each plus any row-cap subdivision, inside the 180-call budget shared by every stream in the run.
-A stream does not start a chunk with fewer than 8 calls left; it stops cleanly and counts as `catching_up=` in the heartbeat, so a catch-up longer than one run — 21 zones after an outage, the 31-day re-ingest, the beacon's 192-chunk seed — converges over successive hourly runs with the heartbeat green.
+A stream with fewer than eight calls left stops before the next chunk. The `catching_up=` count can therefore be positive on a successful run. Long catch-ups span multiple hourly runs.
 A chunk that fans out past the budget once started still fails loudly: a stream that cannot finish one chunk inside the reserve is stuck, and stuck must not read as catching up.
 
 A successfully-queried chunk with **zero rows** still writes its `ingest_status` point.
@@ -469,7 +460,7 @@ The job then:
 
 1. logs the exact missing range,
 2. writes an `ingest_gap` point (fields `missing_hours`, `gap_end`) timestamped at the gap start, so the hole is visible on a dashboard instead of reading as a quiet week, and
-3. **exits non-zero**, so `homelab-cloudflare-analytics` is pushed DOWN with `verdict=gap`.
+3. **exits non-zero** and sends a `down` heartbeat with `verdict=gap`.
 
 It still ingests everything that *is* still available in the same run.
 The alarm fires once: the next run's watermark is current again, which is the intended behaviour — a permanent hole should be recorded permanently, not re-alerted hourly.
@@ -499,14 +490,14 @@ It is keyed by the zone's name as Cloudflare lists it, not by hostname, and the 
 `sample_interval` is stored per point and **never applied**, on both measurements.
 Measured on 2026-10-21, Cloudflare's `count` is **already extrapolated**: a beacon week fetched as one span returned 44 rows at `sampleInterval` 10 with `count` 440, and every single-sample row in either dataset carries `count` equal to its interval (edge rows of `(40, 40)`, `(6, 6)`; beacon rows of `(10, 10)`), which is what Cloudflare's own sampling page describes as "an estimate derived from the sampled value".
 Multiplying by the interval would therefore apply the sampling twice; a panel sums `count` as it is.
-The stored interval is the estimate's precision, and it is why chunks stay narrow: edge values in 23-hour windows are 1.03–1.14, effectively unsampled, and beacon values in 23-hour windows are 1 for recent weeks and up to 20 for days several weeks old, which are stored more coarsely whatever the span.
+The stored interval records sampling precision. Keep chunks narrow to reduce sampling, particularly when backfilling older data.
 
 ### Row-cap subdivision
 
 Both datasets cap a response at 10,000 rows and offer no cursor.
 A chunk returning exactly the cap is assumed truncated, halved, and re-queried — recursively, down to a 1-minute floor.
 Aggregation makes the halves recombine into the same per-hour totals.
-`cynexia.com` and `robertaleck.com` hit the cap in every 23-hour window (the `userAgent` dimension splits their groups finely before `client` collapses them again) and subdivide once or twice; no other zone comes near it, and the beacon returns a few hundred rows a week.
+High-cardinality dimensions such as `userAgent` can force repeated subdivision before the local `client` grouping takes effect.
 A run is capped at 180 GraphQL calls; exhausting that budget mid-chunk is a loud failure, not a silent truncation, so each affected stream's watermark stays put at its last committed chunk and the next run resumes it there.
 Cloudflare's user limit is 300 queries per 5 minutes and burning it would break the next several hourly runs too.
 
@@ -554,7 +545,7 @@ The sequence, done on 2026-10-21 for `content_type`:
    The refetch converges over several hourly runs under the call budget; each one reports `catching_up=` until it is done.
 
 The false gap in step 4 is a standing artefact of this runbook, not of normal operation, and it will recur on every re-ingest.
-In normal operation every hourly run writes a zone-tagged `ingest_status` marker at `now - 1s` for every zone, traffic or not, so a zone's watermark is at most about an hour old and `resume()` can only report a gap after a 31-day outage, which is a real gap.
+Each run writes a zone-tagged `ingest_status` marker at `now - 1s` even without traffic. Compare the watermark with that run’s retention floor when diagnosing a gap.
 The delete removes the data and commit markers from the floor `F` onward, so a zone's watermark becomes its newest surviving commit marker below `F`.
 A zone then fires when that marker's hour is earlier than `F - 1h`.
 This can happen when the floor lands inside a 23-hour catch-up chunk: the chunk's end marker was deleted and its preceding marker is much older, even though data below `F` survived.
@@ -562,7 +553,7 @@ Traffic points no longer rescue busy zones from this conservative warning; every
 The 2026-10-22 observation that only `making-tracks.app` fired belonged to the old data-point lookup and does not predict which zones fire now.
 Zones with no surviving marker seed from `F` without a gap, and the false-gap cleanup in step 5 still applies.
 
-No tolerance for short gaps is added, because it would mask the real one-to-two-hour gap a 31-day outage produces.
+Adding tolerance could hide a genuine gap near the retention boundary.
 The first run of a long catch-up also stops at the call budget: the 2026-10-22 run committed 8 chunks per zone, 172 chunks and 173 of 180 calls, and the beacon reached only six chunks.
 
 ### First-run setup
@@ -574,7 +565,7 @@ None of them are created by `make apply-homelab`.
    The job lists the zones with `GET /zones` on every run and reads analytics for each; it never writes to Cloudflare, so any edit scope is blast radius bought for nothing.
    Store as `op://Homelab/cloudflare/api-token`.
    The `zone-ids` field on that item is read by nothing since 2026-10-20.
-2. **uptime-kuma push monitor** `homelab-cloudflare-analytics`, 3600s interval with one retry at 7200s.
+2. **Kuma push monitor** for the hourly analytics job. On creation use a one-hour heartbeat and split two hours of retry allowance over two waits to absorb a failed push and a queued check. Verify [push timing](uptime-kuma.md#push-monitors).
    Token into `op://Homelab/health-healthchecks/cloudflare-kuma-push-token`.
 3. **InfluxDB bucket and token**: `make health-influx-bucket-bootstrap BUCKET=cloudflare`, in a plain terminal.
    See below.
@@ -610,7 +601,7 @@ Weight arrives here and in `apple_metrics`, deliberately, and the two are not de
 | Measurement | `withings_measure_group`, one point per measure group; tags `person`, `grpid`, `deviceid` and `model`; one float field per measure, named by the rule below. No string field |
 | Image | `python:3-alpine`, matching `cloudflare-analytics`, with `imagePullPolicy: Always`; no keel annotations on the CronJob |
 | Deadlines | `startingDeadlineSeconds: 600`, `activeDeadlineSeconds: 600`, `ttlSecondsAfterFinished: 259200` |
-| Monitoring | The `Withings-ingest` uptime-kuma push monitor: `up` on exit 0, `down` otherwise |
+| Monitoring | The Withings uptime-kuma push monitor: `up` on exit 0, `down` otherwise |
 
 Every 15 minutes rather than six-hourly, so a weigh-in reaches a dashboard within a quarter of an hour instead of within six.
 The cadence is safe on both budgets a faster schedule could blow.
@@ -738,7 +729,7 @@ Each run logs the count of unknown codes to the pod log, a count only, never to 
 A duplicate field key inside one group raises `IngestFailed`.
 Two cases reach it and only two: the same type code at the same position twice in one group, and a repeated code where more than one measure carries no position.
 A new segmental code cannot reach it, because repetition is read from the group's shape.
-The failure is loud and it wedges on purpose: `points()` raises, so no line is written for **any** group in that run; `STAGE` is still `fetch`, so the heartbeat reads `verdict=failed failure=fetch`, which is correct, because a group that cannot be shaped is a fault in what the fetch returned; the job exits 1 and the `Withings-ingest` push monitor goes `down`; and nothing having been written, the resume point does not advance, so every later run fails the same way, every 15 minutes, until a person looks.
+The failure is loud and it wedges on purpose: `points()` raises, so no line is written for **any** group in that run; `STAGE` is still `fetch`, so the heartbeat reads `verdict=failed failure=fetch`, which is correct, because a group that cannot be shaped is a fault in what the fetch returned; the job exits 1 and the Withings push monitor goes `down`; and nothing having been written, the resume point does not advance, so every later run fails the same way, every 15 minutes, until a person looks.
 There is nothing to clean up afterwards — the write never happened — and the repair is a `TYPES` or `POSITIONS` edit, or a naming-rule fix, followed by a normal run.
 Accept it as a new way the job fails: it is two lines of code, and the alternative is a silently overwritten reading.
 
@@ -747,7 +738,6 @@ There is one other copy, `homelab/health/scripts/health-data-guide.md`, and it c
 A test method in `homelab/health/scripts/test_withings_ingest.py` parses that guide's units table and asserts every field name, unit and position in it against `TYPES` and `POSITIONS`, and `make check-script-lint` runs it as a `diff-*` and `apply-*` preflight.
 
 **Provenance, in three tiers**, carried as comments on the `TYPES` lines: `spec` for all 43 codes, whose source is the documentation bundle Withings actually serves (`https://developer.withings.com/assets/js/main.8ae1c0ad.js` — `openapi.yaml` is no longer served as a file); `app-observed` for the five units the operator read off the Withings app because the spec states none; and `third-party` for `POSITIONS[7] = whole_body`, from the `aiowithings` enum and corroborated by the data.
-Checked September 4, 2026: 43 codes each side, exact parity.
 A spec **name** can change under a stable **code** — 196 was "Electrodermal activity feet" and is "Nerve Response Score (NRS)" today — and under the wide schema the numeric code leaves the data entirely, so `TYPES` is the estate's only code-to-name record.
 `https://developer.withings.com/llms.md` is **not** a spec: it puts vascular age at code 140 where the spec says 155.
 The four speculative nerve and electrodermal codes (158, 159, 197, 198) are deliberately not added — the account's two scales cannot emit them, and an unknown code is written as `type_<n>` and loses nothing.
@@ -762,7 +752,7 @@ That withdrawal condition stands.
 Editing `TYPES` moves a field key, not an identity.
 
 **The old `withings_measure` measurement was deleted** once the backfill verified, in a `POST /api/v2/delete` over the bucket with its own read-write token.
-There was no dual-live window: the data is 460 points, the ingest is idempotent, and the real rollback is `git revert`, wipe, re-run.
+The ingest is idempotent. Verify a backfill before removing the previous measurement.
 
 ### Dashboard
 
@@ -803,7 +793,7 @@ None of them are created by `make apply-homelab`.
 
 1. **DNS for the callback host.** `withings.cynexia.net`, an A record to `10.100.0.100`. It exists only so the browser lands on something during authorization; Traefik answers 404 with the wildcard certificate and the code is read from the address bar.
 2. **Withings client credentials** in 1Password as `op://Homelab/health-withings/` with `client-id` `[text]`, `client-secret` concealed, and `redirect-url` `[text]` holding `https://withings.cynexia.net/oauth-callback`. The application is registered as a Public API integration in the Development environment with that redirect URI.
-3. **uptime-kuma push monitor** `Withings-ingest`, Push type, 1800s interval with one retry at 900s. Token into `op://Homelab/health-healthchecks/withings-kuma-push-token`, typed `[text]`.
+3. **Kuma push monitor** for the Withings job. Start with a 30-minute heartbeat and one 15-minute retry so a missed run leaves time to recover within the eight-hour token grace period. Store the token in `op://Homelab/health-healthchecks/withings-kuma-push-token` as text.
 4. **InfluxDB bucket and token**: `make health-influx-bucket-bootstrap BUCKET=withings`, in a plain terminal. It prints one live token, so run it outside an agent session.
 
 The tree already carries the `withings-token` key on the `health-influxdb` Secret, its `.env.tpl` line and both Makefile variable list entries.
@@ -1058,12 +1048,6 @@ This is not an oversight, and "correcting" it re-creates the blind spot:
 
 Full policy and the cross-cluster probe inventory: [monitoring.md](monitoring.md).
 
-**Upstream status:** this failure matches no known issue across Pomerium v0.32–v0.34 (searched issues and merged PRs for unresponsive/stuck/hang/deadlock/goroutine-leak/MCP-hang, plus every issue opened since 2026-01-01).
-It may be unreported.
-One **unconfirmed** hypothesis worth attaching if it recurs: v0.33 added an ext_proc filter for MCP response interception, enabled per-route on MCP routes, opening a gRPC stream per MCP request with `MessageTimeout` = 10s and **no `failure_mode_allow`** — a stream leak there is a plausible resource-exhaustion path on an MCP-only deployment.
-There is no evidence that is what happened.
-Pre-restart logs and the pod description are in the 2026-08-18 session scratchpad for comparison.
-
 ## Grafana Cloud over Private Datasource Connect
 
 `homelab/health/pdc-agent.yaml` runs the Grafana Cloud PDC agent, one single-replica Deployment in the `health` namespace.
@@ -1154,29 +1138,17 @@ Available buckets: `apple_metrics`, `apple_workouts`, `garmin`, `cloudflare`, `w
 
 ## Monitoring
 
-Four uptime-kuma **push** monitors; tokens in 1Password item `health-healthchecks`.
-Three of them replaced four healthchecks.io checks on August 26, 2026 — the two ingest checks merged, because one CronJob checks both buckets in one process and two monitors would have been one signal counted twice.
-The names were kept so the estate reads as one inventory across the change.
-`withings-ingest` replaced nothing; it was created on September 2, 2026 for new scheduled work.
-Live monitor table and current settings: [uptime-kuma.md](uptime-kuma.md#monitor-list).
+Keep the push tokens in the `health-healthchecks` 1Password item. Read [monitor settings and bindings](uptime-kuma.md#monitor-list) before diagnosing an alert.
+Apple and Garmin share one signal because a single job checks both buckets.
 
-| Monitor | Interval / retry | Signals failure by |
-|---|---|---|
-| `health-garmin-and-apple-ingest` | 1d / 12h | silence |
-| `health-influx-backup` | 1d / 6h | **a `down` push from an EXIT trap** |
-| `homelab-cloudflare-analytics` | 1h / 2h | **a `down` push from the exit path** |
-| `Withings-ingest` | 30m / 15m | **a `down` push from the exit path** |
-
-**`health-garmin-and-apple-ingest` signals failure by silence; the other three do not.**
-
-- `influx-backup` pushes `up` or `down` from an EXIT trap, so a failure is DOWN within a minute and is distinguishable from a never-scheduled run.
+- `influx-backup` pushes `up` or `down` from an EXIT trap. An explicit failure can enter PENDING before it alerts.
   It did not always: the report used to be the script's last statement under `set -eu`, so a failing prune, a missing ConfigMap key or a dead influxdb pod produced *exactly nothing* until the silence bound expired some 30 hours later.
   The accepted cost of the conversion is that a transient fault — an influxdb pod mid-restart when `kubectl exec` lands — now alerts instead of self-healing into silence.
   The heartbeat carries `verdict=` and `buckets=n/m`; the pod log's `detail:` line carries every size and prune count.
   `ttlSecondsAfterFinished` is 48h so the Job's own logs outlive a weekend.
 - `ingest-freshness` (every 6h) pushes `up` **only when BOTH buckets hold InfluxDB data less than 24h old**, and pushes nothing at all otherwise — so a real ingest gap surfaces as an absent heartbeat instead of being masked by an unrelated cron firing on schedule.
   It **always exits 0 on purpose**: the signal is the absent push, not a failed Job.
-  Do not "fix" it into a non-zero exit, and do not give it a `down` path — that would trade a 36-hour tolerance for a 6-hour one on a signal that depends on the operator syncing a watch.
+  Sending `down` on each stale check would lose the intended tolerance for a delayed watch sync.
   Every `up` push carries `apple_age_h=` and `garmin_age_h=`, which is the merged monitor's only per-path resolution: the last message before the silence names which bucket was ageing.
   The pod log carries the full per-bucket verdict and keeps "stale" apart from "query failed", which the monitor's one bit cannot.
 - `cloudflare-analytics` (hourly) is Python and pushes `up` on rc 0 and `down` otherwise, the unrecoverable-gap path included, so a failure is distinguishable from a never-scheduled run without waiting for the silence bound.
@@ -1184,7 +1156,7 @@ Live monitor table and current settings: [uptime-kuma.md](uptime-kuma.md#monitor
 - `withings-ingest` (every 15 minutes) is Python on the same contract: `up` on rc 0, `down` otherwise, one push per run, never silent. `msg` carries `verdict=` from `ok|failed`, `groups=`, `points=` and, on a failure, `failure=` from a six-member enum naming the stage that died — `resume` and `write` are InfluxDB, `refresh` and `fetch` are Withings, `token_persist` is the volume, and `verify` is suspect-flag reconciliation — plus `exception=` after it on an unhandled error.
 
 **There is no `/start` equivalent on the push API, and none of these four has one.**
-A push is a heartbeat carrying a status, so `activeDeadlineSeconds` is the whole of the hang bound and the monitor's interval plus retry is the silence bound.
+The Job deadline bounds a hang. Estimate the separate silence alarm from [Kuma’s retry settings](uptime-kuma.md#push-monitors).
 
 All four are bounded by `timeZone: "UTC"` and `activeDeadlineSeconds` (3600 for `influx-backup`, 300 for `ingest-freshness`, 1200 for `cloudflare-analytics`, 600 for `withings-ingest`) — with `concurrencyPolicy: Forbid` and no deadline, one hung run blocks every subsequent run with nothing alerting.
 `influx-backup` sets `startingDeadlineSeconds: 3600`, `cloudflare-analytics` 1800 and `withings-ingest` 600; `ingest-freshness` deliberately does not, since it runs again in six hours.
@@ -1202,21 +1174,15 @@ InfluxDB tokens specifically: mint the replacement with `make health-influx-buck
 
 If a real secret value is ever disclosed, log it in `secrets-to-rotate.md` at the repo root — see the honesty-box rule in `AGENTS.md`.
 
-## Known state
+## Connector checks
 
-**Verified working 2026-07-26:**
-
-- The Claude.ai connector — read queries succeed, and a write probe correctly 403s (the MCP read-token has no write scope; server-log-verified).
+Test the connector with a read. Confirm its token has read-only scope.
 - The HAE ingest path: `https://hae.cynexia.com/api/healthautoexport/v1/influxdb/ingest?target=iphone-rob`, bearer token `op://Homelab/health-hae/auth-token`, JSON, Batch Requests ON for large exports.
-  Hourly aggregates cover 2020–2025, raw data from 2026-01-01.
   Keep the same URL and tags on every export or you get duplicate series.
 
-**Verified working 2026-08-22:** the Access Managed OAuth path — unauthenticated `GET /mcp` 401s at the edge with a `resource_metadata` pointer, and the advertised discovery chain serves Access metadata with a `registration_endpoint`.
-The claude.ai connector is reconnected through the one-time-PIN flow and verified 2026-08-22: reads return data.
+Check the unauthenticated MCP response for a 401 with a `resource_metadata` pointer and follow discovery to `registration_endpoint`. A missing callback blocks registration. An IP bypass can prevent discovery altogether.
 
-**Resolved 2026-08-23:** the Hermes registration failure open on 2026-08-22 had two causes, fixed on successive days: the missing DCR allowlist entry for the Hermes callback (fixed 2026-08-22), then the IP-bypass Access policy suppressing the 401 that bootstraps the OAuth flow (fixed 2026-08-23 by the bypass-policy split — see [MCP behind Cloudflare Access](#mcp-behind-cloudflare-access)).
-
-**Withings, authorized 2026-09-02:** a Public API integration in the Withings Developer Dashboard's **Development** environment, redirect URI `https://withings.cynexia.net/oauth-callback`, scope `user.metrics,user.activity`.
+For Withings use a Public API integration in the Developer Dashboard’s **Development** environment with redirect URI `https://withings.cynexia.net/oauth-callback` and scope `user.metrics,user.activity`.
 The refresh token lives a year and every successful run renews it.
 
 **Tech debt / deferred:**
@@ -1224,5 +1190,5 @@ The refresh token lives a year and every successful run renews it.
 - Garmin points can't carry a `person` tag (upstream limitation of the v1-compat write path); Apple points get a hardcoded `person=rob` static tag instead of a real multi-person model.
   The Phase 2 facade / person-registry design is expected to absorb this.
 - Cloudflare Access service-token in front of the tunnel hostnames (the bearer token plus the Access app's email policy suffices for now; also the path to true end-to-end `Data MCP` monitoring — see [uptime-kuma.md](uptime-kuma.md)).
-- More Grafana Cloud alert rules (Phase 3, pending data accumulation).
+- More Grafana Cloud alert rules (Phase 3).
 - PSA hardening from `baseline` to `restricted`.

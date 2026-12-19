@@ -1,6 +1,6 @@
 # ADS-B feeder Pi
 
-The ADS-B receiver is a Raspberry Pi 4 Model B (4 GB, board revision 1.2) with a Realtek RTL2838 USB SDR dongle, on the Home VLAN as `adsb.lan.cynexia.net` (192.168.17.136, DHCP, wired only; the Wi-Fi radio is disabled).
+The ADS-B receiver at `adsb.lan.cynexia.net` uses wired networking and a USB SDR. Check the DHCP lease, `cat /proc/device-tree/model` and `lsusb` before replacing hardware.
 It is outside both clusters, so nothing in this repository renders or applies to it.
 This page records what runs on it, which files carry the feeder identities, how to back it up, and how to rebuild it on a supported release.
 
@@ -18,7 +18,7 @@ The server allows public-key login only and disconnects after six rejected keys,
 | fr24feed (Flightradar24) | Flightradar24 apt repository with its 2026 signing key | apt | MLAT off by configuration, so `fr24feed-status` always reports "MLAT: failed"; that is expected |
 | ADS-B Exchange feed, MLAT, stats and map | `adsbexchange.com` scripts: `feed-update.sh`, `stats.sh`, `install-or-update-interface.sh` | re-run the scripts | Its own tar1090 copy on port 8504; the feed installer also installs chrony in place of systemd-timesyncd |
 | pfclient (Plane Finder) | `.deb` from `client.planefinder.net`, no repository | manual | Web setup at `http://adsb.lan.cynexia.net:30053` |
-| unattended-upgrades | Debian | n/a | Its report mail after every daily run is the heartbeat for the operator-owned healthchecks.io check named `adsb.cynexia.net`; `/usr/local/sbin/hc-mail`, linked as `/usr/sbin/sendmail`, turns that mail into the ping (step 10) |
+| unattended-upgrades | Debian | n/a | Its report mail after every daily run is the heartbeat for the operator-owned healthchecks.io check for the receiver; `/usr/local/sbin/hc-mail`, linked as `/usr/sbin/sendmail`, turns that mail into the ping (step 10) |
 
 Status commands: `sudo piaware-status`, `sudo fr24feed-status`, `systemctl status adsbexchange-feed adsbexchange-mlat pfclient readsb`, and `python3 -c 'import json;print(len(json.load(open("/run/readsb/aircraft.json"))["aircraft"]))'` for the live aircraft count.
 
@@ -54,7 +54,7 @@ gzip -t "$B/adsb-full-fs.tar.gz" && tar -tzf "$B/adsb-full-fs.tar.gz" | wc -l
 
 After running it, list the identities archive and check every file named above is in it; the 2026-10-14 identities archive was taken before the heartbeat files were on the list, so its ping address is only in the full archive, at `etc/apt/apt.conf.d/50unattended-upgrades`.
 The full archive is a file archive, not a block image: it is readable on the Mac with `tar -xzf <archive> etc/fr24feed.ini`, and it cannot boot a Pi.
-The 2026-10-14 backup of the bullseye build is in `~/adsb-pi-backup-2026-10-14/` on the MacBook Pro.
+Find dated `~/adsb-pi-backup-*` directories on the backup Mac. Verify the identities archive before relying on one.
 
 ## Rebuild on a supported release
 

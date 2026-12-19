@@ -69,10 +69,10 @@ The mirror treats both as absent, so a successful run does not prove every wiki 
 
 ## Monitoring
 
-The `vps-github-mirror` uptime-kuma push monitor uses `op://VPS/GitHub/kuma-github-mirror-token`.
+The mirror job’s Kuma token belongs in `op://VPS/GitHub/kuma-github-mirror-token`.
 It receives `up` on exit 0 and `down` otherwise from the restic runner's EXIT trap.
 There is no start heartbeat.
-An interval of 86400 seconds and one retry after 7200 seconds detects silence after about 26 hours.
+Estimate silence from [the live interval and retries](uptime-kuma.md#push-monitors).
 A deadline kill can skip the trap and is detected through silence.
 The first export can hit the six-hour deadline; the second night completes it from the incremental checkpoints.
 
@@ -354,26 +354,9 @@ That command deletes the versions recovery needs.
   The job key can upload but not delete, so a flood bills for a year.
   B2 spending alerts are outside this repo.
 
-## Record
+## Check completeness
 
-| Check | Record |
-|---|---|
-| Verification date | 2026-09-20 |
-| Repository initialization date | 2026-09-20 |
-| First successful run | 2026-09-20, `github-mirror-second`, completed at 16:46:44 UTC |
-| First successful run counts | `repos=98 gists=4 mirror_failed=0 export_failed=0 export_gone=0` |
-| Default-branch change counts | `forced_default=0 deleted_default=0` |
-| Fresh owner-repository API count | 98 on 2026-09-20; matches the successful run |
-| Restic snapshots | 2 on 2026-09-20; the failed first attempt also saved a snapshot |
-| PVC token scan | `CLEAN` on 2026-09-20 |
-| Restore drill date | 2026-09-20 |
-| Restore drill repository and snapshot | `kubernetes_config`, snapshot `50697667` |
-| Restore, clone and HEAD comparison | Passed; operator confirmed at approximately 17:05 UTC |
-| Issue and release JSON validation | Passed; `issues/29.json` and `releases/v0.0.10.json` parsed successfully |
-
-The successful run reported `verdict=ok`, and the restic runner reported `rc=0` with no push-delivery failure.
-The failed first attempt counted 115 repositories; the later count of 98 is consistent with the operator's deletions that day.
-There is no difference between the successful run's count and the fresh API count.
+A failed job can leave a snapshot. Check the runner verdict and compare the inventory before accepting a recovery point.
 
 Compare the first run's `repos=` count with a fresh owner-repository count.
 Use the reference-only template created during the drill.
@@ -383,4 +366,4 @@ op run --env-file="$GHM_DRILL/gh.env.tpl" -- gh api --paginate --slurp \
   'user/repos?affiliation=owner&per_page=100' --jq 'map(length) | add'
 ```
 
-Record the observed counts rather than the design-time inventory.
+Investigate missing repositories, allowing for creations or deletions between the run and the query.

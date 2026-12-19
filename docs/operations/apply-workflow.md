@@ -69,7 +69,6 @@ An earlier version of this document claimed `op run` sets the child's environmen
 What is actually true:
 
 - `op run` passes the **real values** in the child's environment.
-  Verified by measuring two secrets of known length — 100 characters and 27 characters — inside the child: both arrived intact.
 - What `op run` masks is the child's **stdout/stderr**: any secret value in the output stream is replaced with `<concealed by 1Password>` on the way to the terminal.
 - The original diagnostic tell was a coincidence.
   `echo "len=${#ACME_EMAIL}"` returned 24 because that value really is 24 characters long — the same length as the mask string — so the test could not tell a real value from the placeholder.
@@ -215,7 +214,7 @@ Use it only for secrets that genuinely can't be single-line; everything else flo
 | `apply-homelab` | Same pipeline into `kubectl apply` with real values, after the guards above |
 | `create-jotta-secret` | Imperative Secret creation for jottacloud-backup (multi-line rclone config) |
 | `create-jotta-archive-secret` | Fail-closed Secret creation for Archive; resolves and validates every field before applying the multi-line rclone config |
-| `apply-talos` | envsubst + `omnictl apply` over `homelab/talos/machineconfig-patches/*.yaml`, under `op run` with `_assert-vars` first. No patch contains a `${VAR}` today, so the envsubst pass is a no-op, but the wrapper is already in place for one that does |
+| `apply-talos` | envsubst + `omnictl apply` over `homelab/talos/machineconfig-patches/*.yaml`, under `op run` with `_assert-vars` first. |
 | `bootstrap-tailscale` | One-shot Tailscale extension bootstrap for a node (see below) |
 | `clear-tailscale-bootstrap` | Removes the one-shot bootstrap ConfigPatch |
 
@@ -284,7 +283,6 @@ A snippet counts as ours when it can be located in a repo file; the upstream one
 Exit 1 means a finding; exit 2 means the check could not run — same convention as `check-job-ttl`, and it matters for the same reason: a `kustomize build` that never rendered tells you nothing about the scripts in it.
 `shellcheck` is treated as required (it is in `check-tools`; `brew install shellcheck`) because skipping it restores the hole.
 The Python phase always compiles every `*.py` and runs every `test_*.py` — both stdlib, so both always available — and runs a real linter only if `ruff`, `pyflakes` or `flake8` is installed, printing an explicit `SKIP` naming what it probed when none is.
-As of 2026-08-21 none is installed on the workstation, so Python is syntax-checked and tested but **not** linted.
 
 The Python phase is repo-wide whichever cluster is named: it needs no render and no cluster, so scoping it per-cluster would only leave the repo's own tooling scripts unguarded.
 
@@ -464,7 +462,7 @@ Take the document from the render rather than retyping it, so what you apply is 
 - Same for objects whose fields the API server silently normalises away — a PV declaring `storageClassName: ""`, for example, which the server drops from `spec` entirely.
 - Same for cert-manager's webhook configs, whose `caBundle` is injected post-apply by cainjector.
 
-Verified 2026-07-27: `kubectl diff` over these resources is empty and `kubectl apply --dry-run=server` is byte-identical to live state — the `caBundle` survives intact, so this is **not** the classic cert-manager-caBundle-gets-stripped footgun.
+For injected fields, compare the server dry run with the live object without exposing Secret values.
 `kubectl diff` showing nothing is the ground truth; `configured` in apply output is not evidence of drift.
 
 **That list is a set of examples, not a closed membership test, and treating it as one produces false alarms.**

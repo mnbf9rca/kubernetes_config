@@ -139,8 +139,6 @@ Three mechanisms keep it that way, and they are not interchangeable — read all
      -o custom-columns='NAME:.metadata.name,CLAIM:.spec.claimRef.name,NODE:.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values'
    ```
 
-   Verified on the three-node cluster on August 28, 2026: all nine PVs then in existence read `[ubuntu-16gb-fsn1-2]`, and every stateful pod stayed on that node through a reboot and a drain of a different one.
-
 2. **New volumes are refused elsewhere.**
    `vps/bootstrap/local-path/kustomization.yaml` names `ubuntu-16gb-fsn1-2` explicitly in `nodePathMap` and gives `DEFAULT_PATH_FOR_NON_LISTED_NODES` an empty `paths` list.
    That refusal rests on the **code**, not on upstream's README, which documents empty `paths` only for an explicitly listed node: in local-path-provisioner v0.0.31, `provisioner.go:236` falls back to the DEFAULT entry's paths for a non-listed node and `provisioner.go:243` returns `no local path available on node %v` when that list is empty, before any helper pod is created.
@@ -236,9 +234,9 @@ These apps are also why the `rss.cynexia.com` and `Karakeep` uptime-kuma monitor
 
 ### Reviewing Uptime token use
 
-The four apps using the [`Uptime` token](uptime-kuma.md#the-cloudflare-access-trap) log admitted requests through `service-auth-monitoring`.
+Identify the apps using the [`Uptime` token](uptime-kuma.md#the-cloudflare-access-trap) through `service-auth-monitoring` in Cloudflare Access.
 Query `GET /accounts/{account_id}/access/logs/access_requests?limit=1000&since=<ISO8601>` through the Cloudflare API, filtered by those apps' `aud` values.
-Expect only the four monitors; investigate an unfamiliar caller as possible token misuse.
+Compare callers with the intended monitors. Investigate unfamiliar requests as possible token misuse.
 Review after token or policy changes and when investigating an unexplained 302.
 
 ### cloudflared runs two replicas
@@ -249,7 +247,6 @@ Both pods share the one named tunnel and the one credentials file, which is Clou
 
 The anti-affinity is `required` rather than `preferred` deliberately: a `preferred` rule lets both replicas land on one node under scheduling pressure, reproducing the single point of failure while the Deployment still reports 2/2 ready.
 
-Both halves of that were exercised on August 28, 2026 and every one of the 309 one-second probe samples returned 200.
 A `talosctl reboot` of a replica's node makes no eviction call, so the PodDisruptionBudget is never consulted; what happened instead is that Talos stopped the pod gracefully, it went `Succeeded`, and the ReplicaSet placed a replacement on the third node within about ninety seconds — the 300-second `node.kubernetes.io/unreachable` toleration never came into it, because the node shut down cleanly rather than disappearing.
 A `kubectl drain` of a different replica's node is the case that does exercise the budget: the eviction went through the API, the budget held the surviving replica serving, and required anti-affinity left exactly one node the replacement could land on.
 Terminated pods from a reboot linger in `Completed` rather than being cleaned up, so a stale `0/1 Completed` cloudflared pod beside two `Running` ones is expected and is not a fault.
@@ -303,11 +300,8 @@ Run:
 It reports both columns per feed — whether the lease is live, and whether that feed has ever received a push — and exits non-zero if any subscription is not live, so it works as a check.
 It reads the state inside the pod and prints only derived status: never print `!hub.json` yourself, because each file holds that feed's callback secret.
 
-As of August 20, 2026 it reports 12 of 12 live and 0 of 12 ever pushed.
-
 A second-order check is the outbound subscribe log, `data/users/_/log_pshb.txt`.
 Tally the trailing HTTP status with `awk '{print $NF}' … | sort | uniq -c`: 2xx is success.
-As of August 20, 2026 that log showed 2,959 successes against 69 transient 5xx over six months, and no redirects at all.
 
 Neither check proves end-to-end delivery, only subscription.
 Delivery is a `POST` to `/api/pshb.php` in the pod log, and it appears only when a subscribed feed publishes something.
@@ -381,7 +375,6 @@ The restic CronJob runs at 04:00 UTC and backs up `/var/mnt/data/local-path-prov
 That hostPath exists on the storage node only, so the job carries a `nodeSelector` naming `ubuntu-16gb-fsn1-2` — one of the three mechanisms in "Storage is single-node on purpose" above, and the reason a three-node cluster still backs up the right tree.
 
 The `--group-by paths` flag is required: `restic forget` groups by host+paths by default, and every CronJob pod has a unique hostname, so each nightly snapshot formed a group of one and the policy kept all of them.
-Verified on homelab 2026-08-20 — 137 snapshots in 137 groups across 131 hostnames, nothing ever pruned since the backup system was built.
 The backup CronJob and init Job select `restic/restic:latest` with `imagePullPolicy: Always` and no keel annotations.
 
 Consistency sidecars run alongside the app containers: sqlite quiesce for n8n / freshrss / karakeep / uptime-kuma, and `pg_dumpall` for umami's dedicated postgres.
@@ -400,7 +393,6 @@ Together that turns a silently dead sidecar — or one deleted from the manifest
 
 **A passing gate prints nothing.**
 Its counts go into the healthchecks.io ping body and its findings to stderr, so on a clean run the pod log simply ends at `==> backup verification gate` and the pass signal is the job's exit status, not a line in the log.
-A hand-triggered run on August 28, 2026 confirmed that shape.
 
 **Adding a sqlite-backed service means adding its snapshot to that list.**
 The gate proves a snapshot exists, is fresh and has a schema; it does not prove the contents are complete.
