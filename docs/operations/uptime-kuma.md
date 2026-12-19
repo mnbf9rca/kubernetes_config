@@ -26,7 +26,7 @@ Attach Telegram to every individual monitor, including new ones.
 Groups organise monitors and never notify: a child sends its own named failure and recovery, without a duplicate from its group.
 Keep the Telegram transport enabled.
 
-Telegram is marked as a default notification, so Kuma selects it on new groups too; untick it before saving a group.
+If Telegram is the default notification, untick it before saving a group.
 Do not apply the transport to all existing monitors: that also restores group bindings.
 Check individual bindings after a bulk edit.
 
@@ -34,11 +34,9 @@ Check individual bindings after a bulk edit.
 
 A departure is deliberate only when its reason is recorded.
 
-- `family-foqos.app` and `recordwell.app website` enable cache-busting without a recorded reason.
 - The two `api.recordwell.app` monitors use JSON Query and require `$.status` to equal `ok`, because HTTP 200 alone cannot establish application health.
 - `hae.cynexia.com` accepts 401 because its origin requires authentication; the response proves the edge, tunnel and origin answered.
-  It also sets `maxredirects` to 0 without an Access app; no reason for that departure is recorded.
-- `Data MCP` and `homelab-proxy` check the Access challenge itself for the security reasons in [The Cloudflare Access trap](#the-cloudflare-access-trap).
+- The MCP and residential proxy checks test the Access challenge itself for the reasons in [The Cloudflare Access trap](#the-cloudflare-access-trap).
 
 Reach for a keyword or JSON-query assertion only when the status code cannot fail on its own.
 An error status already fails the check, and `saveErrorResponse` captures the response body for diagnosis.
@@ -53,39 +51,22 @@ Its interval and retry allowance follow the job's schedule and tolerated latenes
 The normal contract is `up` on success and `down` on failure.
 There is no `/start` signal: the job's own deadline bounds a hang, and the monitor's interval plus retry allowance bounds silence in steady state.
 
-Eight push monitors allow two retries to absorb a job failure followed by its own successful retry.
-Their retry intervals are halved, preserving the steady-state time from the last UP to a missing-heartbeat alert.
-Times below include the heartbeat interval and both retries.
-
-| Monitor | Heartbeat interval | Retries | Retry interval | Missing-heartbeat alert after last UP |
-|---|---:|---:|---:|---:|
-| `homelab-keel-fresh` | 24h | 2 | 3h | about 30h |
-| `vps-keel-fresh` | 24h | 2 | 3h | about 30h |
-| `health-influx-backup` | 24h | 2 | 3h | about 30h |
-| `homelab-cloudflare-analytics` | 1h | 2 | 1h | about 3h |
-| `homelab-hermes-pull` | 24h | 2 | 1h | about 26h |
-| `hindsight-pg-dump` | 24h | 2 | 1h | about 26h |
-| `netdisco-pg-dump.` | 24h | 2 | 1h | about 26h |
-| `hindsight-canary` | 1h | 2 | 15m | about 90m |
+Read the interval and retries with the [monitor query](#monitor-list). Allow for a failed run followed by a queued timer check. To absorb both while preserving the same silence window, split the retry allowance across two shorter waits.
 
 For pure silence, the approximate total is `interval + maxretries × retry_interval`.
 Retries count failed checks; they do not guarantee a timed grace after every failure push.
 A queued missing-heartbeat check can consume another retry after a failure push.
-The operator accepts later alerts for persistent explicit failures, by about one new retry interval; a timer-generated alert can still carry a generic missing-heartbeat reason.
-A throwaway monitor proved the analytics failure/retry sequence stayed PENDING through both the failure push and queued timer, then returned to UP without going DOWN.
+The operator accepts later alerts for persistent explicit failures in exchange for tolerating that sequence. A timer-generated alert can carry a generic missing-heartbeat reason.
 
 Saving an active push monitor restarts its timer, as a Kuma restart does.
-Its first check waits one heartbeat interval after the restart, so the first missing-heartbeat alert can be later than the table by the age of the last UP at save time.
+The first check waits a full interval, extending the initial silence window by the age of the last successful heartbeat at restart.
 This also applies to rollback saves; subsequent genuine UP heartbeats restore the normal timing.
-Accept this one-time delay when saving these eight monitors together; do not send synthetic production UPs to conceal it.
-
-These settings apply only to the eight monitors above.
-Withings, Hal, the GitHub mirror, Hermes alive, both Jottacloud monitors and the two jobs below retain their existing settings.
+Do not send synthetic production UPs to hide this delay.
 
 Two jobs have recorded reasons to send nothing on some runs.
-`health-garmin-and-apple-ingest` stays silent unless both buckets are fresh, preserving the tolerance for an operator who has not synced a watch.
+The Apple and Garmin freshness job stays silent unless both buckets are fresh, allowing for a delayed watch sync.
 Its last successful message's `apple_age_h=` and `garmin_age_h=` identify the ageing source; the pod log separates stale data from a failed query.
-`homelab-update-watch` stays silent on an unreadable dashboard or API failure because an unknown result is neither a healthy result nor a dependency-lookup failure.
+The update watcher stays silent on an unreadable dashboard or API failure. An unknown result cannot establish dependency health.
 
 ### The Jottacloud request contract
 
@@ -93,14 +74,14 @@ Its last successful message's `apple_age_h=` and `garmin_age_h=` identify the ag
 Kuma reads `status` and `msg` from the query string and discards the POST body.
 A failed backup therefore reports by silence; the unrouted requests produce one cosmetic warning on success and two on failure.
 Re-check the image's request contract after an update; a changed success path or method can stop reporting.
-Archive uses its own push token and individual Telegram binding in the backup group, a 21600-second interval, and one 7200-second retry.
+Give Archive its own push token and individual Telegram binding in the backup group.
 Keep the Archive monitor paused until its first bootstrap Job starts; the two monitors must not share a token.
 
 ### The self-monitor (layer 4)
 
-`vps-uptime-kuma-alive` is an HTTP monitor that sends a GET to its healthchecks.io ping URL, not a Push monitor.
+The external self-check uses an HTTP monitor to GET its healthchecks.io ping URL.
 It lets healthchecks.io notice kuma's death from outside the VPS, which kuma cannot report itself.
-The external check's period and grace are recorded in [monitoring.md](monitoring.md#healthchecksio-checks); kuma's own UP/DOWN label is not that external signal.
+Read the period and grace at [healthchecks.io](monitoring.md#checks-in-the-account-that-this-repo-does-not-ping). Kuma’s own UP/DOWN label cannot tell you whether the outside alarm fired.
 
 ## Reaching monitors
 
@@ -145,16 +126,17 @@ Read the live monitor table without selecting authentication headers or push tok
 ```bash
 kubectl --context cynexia-vps -n vps exec deploy/uptime-kuma -c uptime-kuma -- \
   sqlite3 -readonly -header -column /app/data/kuma.db \
-  'SELECT id, name, type, url, interval, maxretries, retry_interval, timeout, maxredirects, accepted_statuscodes_json, keyword, json_path, expected_value, method, cache_bust, parent, active FROM monitor ORDER BY id;'
+  "SELECT m.id, m.name, m.type, m.interval, m.maxretries, m.retry_interval, m.timeout, m.maxredirects, m.accepted_statuscodes_json, m.method, m.cache_bust, m.parent, m.active, group_concat(json_extract(n.config,'$.type')) AS transports
+   FROM monitor m LEFT JOIN monitor_notification mn ON mn.monitor_id=m.id
+   LEFT JOIN notification n ON n.id=mn.notification_id GROUP BY m.id ORDER BY m.id;"
 ```
 
-The self-monitor's URL contains its healthchecks.io ping identifier; keep query output out of committed files.
+Check destinations and enabled transports privately in Settings → Notifications. Bindings alone do not establish delivery. Keep URLs, ping identifiers and raw notification configuration out of transcripts.
 The container already ships `sqlite3`; no installation is needed.
 The `parent` column records group membership.
 `/metrics` can omit monitors created after process startup until the next restart, so it is not the inventory.
 
-Raw heartbeats last about a day.
-Status changes and the `stat_hourly` table provide the 30-day view; use them for older incidents.
+For incidents older than the raw heartbeat history, check status changes and `stat_hourly`.
 Hourly failure counts include PENDING checks absorbed by retries, so they are not a count of outages.
 The database stores UTC even though the container uses `Europe/London`.
 
@@ -175,24 +157,24 @@ To check an origin protected by Service Auth, supply the service-token headers i
 
 Read the values from 1Password without writing them into this repository.
 The `Uptime` token serves the `Umami analytics`, `changedetection`, `hermes` and `n8n` Access apps through `service-auth-monitoring`.
-It expires on August 24, 2031; wrong, missing or expired headers can fail all four monitors together.
+Check service-token expiry in Cloudflare Zero Trust. Missing, wrong or expired headers can break several checks at once.
 Changedetection has no origin login, so that token grants access to the full application.
 Enabling changedetection's password requires adding `302` to the `watch.cynexia.com` monitor's accepted set.
-The `hermes API` monitor needs only Access credentials because `/api/health` is on the VM dashboard's unauthenticated allowlist.
+For the Hermes dashboard probe, use Access credentials alone. `/api/health` is exempt from dashboard login.
 The `rss.cynexia.com` and `Karakeep` monitors need no headers because their path-scoped Access apps admit anonymous requests.
 
 Two monitors intentionally check Access rather than the origin:
 
-- `Data MCP` accepts exactly `["401"]` and sends `{"Accept": "application/json"}` so Access challenges it as a client.
+- For the MCP endpoint accept exactly `["401"]` and send `{"Accept": "application/json"}` to request a client challenge.
   The pinned status detects a missing Access gate, which would expose the origin.
   Give this monitor no service token.
   Keep its Access app free of bypass policies; MCP clients need the 401 to start OAuth.
   The tunnel route and HTTP handler are outside this monitor's coverage.
-- `homelab-proxy`, for `proxy.cynexia.com`, accepts exactly `["403"]` and sends no service-token headers.
+- For `proxy.cynexia.com` accept exactly `["403"]` and send no service-token headers.
   Its Access app has no identity provider, so it refuses the request instead of redirecting to a login page.
   The origin proxy has no authentication; a missing Access gate would publish an open proxy, so a successful origin response must fail this monitor.
   The separate `vps-proxy-access` token is scoped only to the `homelab-proxy` Access app through `service-auth-homelab-proxy`.
-  It expires on September 1, 2031.
+  Check its expiry separately in Cloudflare Zero Trust.
   On expiry, the residential proxy and every proxied changedetection watch fail without a monitor alert, because this monitor still receives the Access challenge.
 
 ### The push path is bypassed at the edge
@@ -202,7 +184,7 @@ The wildcard does not match the bare path, so both destinations are required.
 The dashboard and the rest of the hostname remain protected.
 The [VPS bypass inventory](vps.md#cloudflare-access-bypasses) records the account-side applications and policies.
 
-Jobs in both clusters send pushes without Access credentials; `hermes-app-alive` and `hal-daily-check` on the off-cluster Hermes VM do the same.
+The push bypass also admits VM heartbeats from outside the two clusters.
 Removing or narrowing this bypass stops their heartbeats even when the jobs are healthy.
 It is how the private homelab reports to kuma: the VPS cannot reach the homelab's `*.cynexia.net` addresses, but the jobs can call outward.
 Each push URL carries its monitor token, which lets a caller forge a heartbeat; keep it in 1Password and out of public files.

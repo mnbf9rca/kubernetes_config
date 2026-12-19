@@ -56,7 +56,7 @@ They call one OpenAI-compatible chat endpoint; embeddings and reranking run loca
 | Base URL | `https://api.deepinfra.com/v1/openai`, as `HINDSIGHT_API_LLM_BASE_URL` |
 | Model | `zai-org/GLM-5.3-Flash`, as `HINDSIGHT_API_LLM_MODEL` |
 | Key | `op://Homelab/deepinfra/api_key`, reaching the Secret's provider-neutral `llm-api-key` through `HINDSIGHT_DEEPINFRA_API_KEY` |
-| Price | $0.075 in / $0.25 out per million tokens on September 3, 2026, under a standing 50% promotion nobody here controls; budget against the standard $0.15 / $0.50 |
+| Price | Check DeepInfra’s standard input and output rates before budgeting. A promotion can end independently of deployment. |
 
 **Privacy is why it moved from OpenAI's `gpt-4o-mini`, on September 3, 2026.**
 Every retain hands the model the agent's raw conversation text, so whoever serves it sees everything the profiles are told.
@@ -77,9 +77,7 @@ Probed against DeepInfra before the switch: valid JSON, `finish_reason: stop`, a
 GLM-5.3-Flash therefore needs no `HINDSIGHT_API_LLM_REASONING_EFFORT=none`.
 If a future model does emit a thinking block, that variable is the first knob and `HINDSIGHT_API_LLM_EXTRA_BODY` is the second.
 
-**The thinking-token multiplier this switch was checked for did not appear.**
-Measured from the `llm_requests` table across the rollout on September 3, 2026: extraction input tokens were unchanged at about 3,200 per call — 3,350 on `gpt-4o-mini`, 3,226 on GLM-5.3-Flash — and output tokens went *down*, from 902 to 125.
-**Treat the output figure as a direction, not a rate.** The Hermes profiles went quiet right after the rollout, so the new model's side of that comparison is three calls, one of them the canary's deliberately empty extraction.
+Check extraction costs after a provider switch. A short sample dominated by empty canary extractions can hide the cost of real traffic.
 `llm_requests` is where to re-measure once real traffic has accumulated: it records provider, model, scope, status and token counts per call, and a retention sweep prunes it, so take the reading soon after a change rather than weeks later.
 
     kubectl --context cynexia-homelab -n hindsight exec deploy/hindsight-postgres -c postgres -- \
@@ -174,13 +172,6 @@ The repair rebuilds indexes but does not recompute stored or generated text-sear
 Unused named libc/ICU collation definitions may still carry old versions; inspect dependencies before treating those as another affected object.
 This operation does not update the independently versioned pgvector extension catalog below.
 
-The 12 December repair moved `hindsight`, `postgres` and `template1` from 2.36 to 2.41 after rebuilds.
-`template0` stayed unchanged.
-The read-only audit found no tracked mismatch in VPS Umami (PG16 Alpine) or homelab Netdisco (PG18 Alpine native sidecar).
-Their application, `postgres` and template databases all reported null/null, with the musl limitation above.
-Fresh custom-format recovery dumps were read completely with `pg_restore --file=/dev/null` before writes and retained privately off-host.
-The failed parallel attempt refreshed nothing; the authorized serial retry left the image, persistent settings and vector catalog unchanged.
-
 ### pgvector catalog maintenance
 
 An image update replaces pgvector's shared library and SQL scripts, but does not update the database's extension catalog.
@@ -221,26 +212,18 @@ Select the known-good image version and remove that workload's keel annotations 
 
 ## The client on the hermes VM
 
-On December 12, 2026, default/emh/hal moved to client plugin **2.0.0**, catalog pin `0aca9f80ec87237756c445ac27bf9e5affdc67fe`, alongside Hermes core 1.0.2.
-Each exact candidate scanned safe before native publication. The approved one-use private driver admitted only the new `hindsight-embed>=0.10.3,<2` requirement through native `assume_yes`; installed embed remained 0.10.3.
-All three homes set `page_tools=true`, `page_create_tool=false`, `recall_cron=false`, `retain_kanban=false`; bank identities, mirror and recall-sync settings were preserved.
-Actual dashboard Memory panels and enabled plugin hubs passed; authenticated reads of hermes/hermes-emh/hermes-hal returned HTTP 200 (the default bank remains empty).
-No synthetic verification memory was retained. The backend stayed 1.3.2; this application update did not alter backend images, schemas, collation or extension versions.
+Check the installed plugin and resolved dependencies in each profile’s plugin manager. Verify admission with the dashboard Memory panel and a read from the expected bank. Avoid creating synthetic memories as a test.
 
 **The estate follows upstream's catalog-client dependency policy; it does not independently pin the SDK to match the backend.**
-As of November 9, 2026, on core v0.23.0, Hindsight is catalog plugin 1.2.4 at `f14cc1eb5624b0374cb4d82768eb2e0b9c21ae24`, installed and selected for default/emh/hal.
-Its own authored project dependencies are admitted into PM; an installed plugin directory alone does not prove admission or a live provider.
-The 1.2.4 project widens `hindsight-client` and `hindsight-embed` to `>=0.10.1,<2`; both resolved packages remain 0.10.3.
-Each exact candidate passed the native safe scan before its individual native update and accepted dependency prompt.
+A plugin directory alone does not prove that the package manager admitted its dependencies or that a profile selected the provider.
 Since plugin 1.2.3, the implicit `observation_scopes` default is `shared` rather than `combined`, allowing consolidation across sessions within each bank while preserving lineage tags on facts; the estate accepts this fix without pinning the old default.
 Client and server still move independently. The backend remains floating under keel and its existing backup/canary policy is unchanged.
 
 Update core, bundled dashboard, gateway Webapp and plugins together using [the Hermes runbook](hermes-vm.md#application-updates).
-After restart, authenticate to the **actual** dashboard Memory and Plugins hub panels: require ready/available/configured and enabled for each of the three profiles, then read existing expected-bank memory without printing content.
+After restart, authenticate to the **actual** dashboard Memory and Plugins hub panels: require ready/available/configured and enabled for each participating profile, then read existing expected-bank memory without printing content.
 Record an empty bank as empty; do not retain a probe to populate it.
 A successful helper in a fresh interpreter does not establish that the running dashboard loaded the client.
-The October 15 maintenance cleared the demonstrated installed/inactive condition by replacing the old serving processes with PM 3.14; no backend reinstall or migration was performed.
-URL, bank selectors/templates, additional banks and `op://` references matched the stopped-state archive; existing-memory reads passed and the earlier write/read round-trip was retained as evidence.
+Restart stale serving processes before considering a backend reinstall.
 Do not repeat diagnostic writes or add backend Jobs just to reconfirm an existing scheduled canary.
 
 If upstream changes the SDK floor, wire routes or authentication, check the concrete compatibility change before upgrading. Do not override client dependencies merely to equal the server's version.
@@ -321,7 +304,6 @@ The tenant key is one value with four consumers: the API validates against it, t
 | `op://hermes/hindsight/tenant-api-key` | Profile-scoped contexts in the shared gateway on VM 103 | hermes's own 1Password secrets provider, resolved through each profile’s own secret scope |
 
 The VM's 1Password service account can see the `hermes` vault and nothing else, so it cannot read the `Homelab` copy; the operator's laptop credential reads either.
-Both copies and the live cluster Secret held the same value when they were last compared, on August 27, 2026.
 **Nothing keeps them in step.**
 No guard, job or apply compares them, so a rotation that updates one item and misses the other splits the key silently — which is why step 4 below checks the outcome rather than trusting the edit.
 
@@ -417,8 +399,7 @@ The hindsight integration guide instructs you to run it.
 Do not.
 The `memory` toolset gates every memory provider's tools alongside the built-in one, so running the command strips `hindsight_retain`, `hindsight_recall` and `hindsight_reflect` from the agent.
 
-Confirmed live on 2026-08-24: before `hermes -p emh tools enable memory --platform cli` the three tools were absent; after it, `hindsight_recall` executed and returned a memory retained in an earlier session.
-This is upstream hermes-agent issues #30979 and #46108, both unfixed — the candidate fix, PR #30991, is open and unmerged.
+See upstream hermes-agent issues #30979 and #46108 and PR #30991. Check tool availability after an upgrade.
 
 Suppress the built-in memory tool through the profile's `config.yaml` as the shared contract describes, then confirm the toolset is enabled on every platform you use:
 
@@ -474,9 +455,9 @@ Before onboarding a profile, run the two-bank isolation test once — retain int
 
 ## Monitoring
 
-Two uptime-kuma **push** monitors, both driven from an EXIT trap — `up` on exit 0, `down` otherwise: `hindsight-pg-dump` and `hindsight-canary`; their intervals and retries are in the [push monitor table](uptime-kuma.md#push-monitors).
-They replaced two healthchecks.io checks of the same names on August 26, 2026; tokens are in the `hindsight` 1Password item.
-There is no start signal — the push API has none — so `activeDeadlineSeconds` is the whole of the hang bound and the monitor's interval plus retry is the silence bound.
+The dump and canary report through EXIT traps. Each pushes `up` on exit 0 and `down` otherwise.
+The push tokens belong in the `hindsight` 1Password item.
+The Job deadline bounds a hang. See [push timing](uptime-kuma.md#push-monitors) for the separate silence alarm.
 Query the live roster through [uptime-kuma.md](uptime-kuma.md#monitor-list).
 The reasoning behind the canary is in [monitoring.md](monitoring.md#healthchecksio-checks).
 

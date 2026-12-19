@@ -1,30 +1,27 @@
 # The Hermes VM
 
 VM 103 (`hermes.cynexia.net`) runs the Hermes agent.
-Its multiplexed gateway serves four messaging profiles and the Webapp.
+Its multiplexed gateway serves messaging profiles and the Webapp.
 A separate process serves the bundled dashboard.
 It is not a Kubernetes cluster, so none of this repository's cluster machinery reaches it.
-What it has instead lives in `hermes-vm/`: a daily liveness check, a weekly docker-sandbox refresh, a hand-run helper that finishes a new profile's docker setup, the Hal morning runner and publication plugins, the reviewer persona/plugin and closed-report sweep, the managed-scope Hermes config and the `unattended-upgrades` configuration.
+The operator maintains VM configuration, sandbox policy and host health checks under `hermes-vm/`.
 
 This page covers that machinery — how to read it, how to install it — and the VM facts that keep being rediscovered.
 Update core, its bundled dashboard, gateway Webapp and plugins together using [Application updates](#application-updates).
 There is no update timer or update-estate step.
 
-The canonical copy of every file named here is in `hermes-vm/`.
-The VM holds installed copies.
-Edit the repository, then reinstall.
+Profiles own their live instructions, scripts, skills, plugins, jobs and state.
+The default home is `~/.hermes/`. For a named profile use `~/.hermes/profiles/<profile>/`.
+The operator maintains host infrastructure in git. Agent-owned files in the same tree are dated snapshots.
+For example, the [Hal reply script](../../hermes-vm/scripts/hal-reply-actions.py) records the 2026-10-24 revision.
+Read [the ownership rules](agent-teams.md#documentation-rules) before recovery. Never reinstall a profile from these examples over newer work.
 
-**Scheduled work spans VM maintenance, reviewer cleanup and the Hal morning check.**
-`unattended-upgrades` patches Debian security-only overnight and reboots at 04:45 UTC; the `hermes-app-alive` **cron job inside the default gateway** pushes a liveness verdict at 05:45 UTC; and `hermes-sandbox-refresh`, a cron job in the same place, replaces stale docker sandbox containers at 05:15 UTC on Sundays. The security_reviewer profile runs its closed-report sweep at 06:15 UTC daily.
-Hal’s no-agent house check runs at 09:00 Europe/London; its [runbook](hal-daily-check.md) owns the detailed flow.
-Nothing under `hermes-vm/` is scheduled by systemd any more — the `systemd/` directory and its two units were deleted on August 27, 2026.
-Application updates never run on a schedule at all.
-The `hal` profile also carries four agent-authored systemd timers that this repository does not own — see [Topology: what runs where](#topology-what-runs-where).
+**Separate host maintenance from profile work.**
+Check `systemctl --user list-timers --all` as hermes and `~/.local/bin/hermes -p <profile> cron list` before maintenance.
+Preserve the pre-window state of agent-owned timers and jobs.
+The [maintenance schedule](#the-schedule) separates security reboots from liveness checks and idle sandbox replacement.
+The [morning check](hal-daily-check.md) and [security review](#security-reviewer-operation) have separate contracts.
 
-All four of those scheduled scripts run as hermes `no_agent` cron jobs.
-Hal's requested timed restarts also use profile-owned no-agent one-shots.
-The liveness check is read-only; sandbox refresh derives each profile image and removes only idle stale containers.
-The worker-only security_reviewer uses its own signed derived image, enabled community skills and scoped tooling-request plugin; operation and the requester report binds are documented in [Security reviewer operation](#security-reviewer-operation).
 **Nothing mechanical guards runbook prose**, which is why its disclosure rules are written into the steps they govern rather than referenced.
 
 ## Application updates
@@ -42,7 +39,6 @@ Compare changed defaults, migrations, dependencies and deprecated options with t
 Escalate configuration, credential, mount or profile-behaviour changes before applying them.
 [Core v0.22.3](https://github.com/NousResearch/hermes-agent/releases/tag/v0.22.3) changed `sessions.auto_prune` from true to false by default, so a missing key changes effective behaviour.
 The October 30 maintenance explicitly retained `sessions.auto_prune: true` with 90-day retention on every existing profile.
-The October 15 record below describes the earlier enabled default.
 
 1. Prepare the window.
    1. Record the core commit, install stamp and each installed plugin’s version and source pin per profile.
@@ -55,7 +51,7 @@ The October 15 record below describes the earlier enabled default.
    3. Retain the hold through verification and any controlled reboot.
 3. Quiesce writers.
    1. Stop and disable the shared gateway and dashboard.
-   2. Stop the four hal observer timers without changing enablement.
+   2. Stop the discovered observer timers without changing enablement.
    3. Require their observer services to be inactive.
    4. Inspect user/system `hermes-worker-*` scopes with root visibility.
    5. Stop an orphan only after proving it has no Hermes/Python work or open store handles.
@@ -68,10 +64,10 @@ The October 15 record below describes the earlier enabled default.
    5. Remove the disposable plaintext extraction.
    6. Retain the credential-bearing archive until the operator explicitly deletes it.
 5. Prepare the next source advance.
-   1. Compare each `untrusted-web-content-analysis` copy with its [recorded profile revision](safer-web-reader.md#shared-and-hal-skill-revisions).
+   1. Compare each local skill with its own pre-window copy. Preserve [profile-specific differences](safer-web-reader.md#shared-and-hal-skill-revisions).
    2. Establish its ownership and recoverable home.
-   3. Move `hermes_cli/.web_dist-build-vZVavf/` to private recovery storage.
-   Preserve both paths until this work is complete; never `git clean` them.
+   3. Move untracked dashboard build remnants to private recovery storage before advancing the checkout.
+   Preserve untracked paths until verification is complete. Never use `git clean` here.
 6. Update the application.
    1. Review core's proposed source target.
    2. Update core through its upstream updater.
@@ -109,22 +105,22 @@ The October 15 record below describes the earlier enabled default.
     It imports `run_agent` through the current PM launcher with lazy installs disabled.
 11. Verify profiles.
     1. Authenticate to the actual dashboard using `op://hermes/hermes-dashboard/password` inside the verification process.
-    2. Require ready/available/configured Hindsight on default, emh and hal Memory panels.
+    2. Check the Memory panel on each profile intended to use Hindsight.
     3. Require enabled runtime status at `/api/dashboard/plugins/hub` for each profile.
     4. Read existing expected-bank memory without printing content.
     5. Check the existing scheduled backend canary.
     6. Exercise used HA calls read-only.
-    7. Preserve Hal’s disabled native HA plugin, separate runner and MCP mappings for the shared HA token and emh’s settings.
+    7. Preserve the operator’s HA access boundaries and each profile’s pre-window settings.
     Never print passwords, cookies or memory text.
     Do not repeat diagnostic memory writes or create backend Jobs.
 12. Verify serving topology.
     1. Require both hermes-gateway and hermes-dashboard enabled and active.
-    2. Confirm four messaging profiles connected once using profile connection logs.
+    2. Check each expected messaging profile connected exactly once in the profile connection logs.
     3. Require safer_web_reader and security_reviewer to remain worker-only.
     4. Require HTTP 200 without redirects from `http://127.0.0.1:9120/api/health`.
     5. Exercise an authenticated emh Webapp chat using the read-only health-data help tool.
     6. Run authenticated dashboard MCP tests for Health-data and HA-MCP.
-    7. Require the health-data help tool and `system_health__get_system_info` in their returned lists.
+    7. Require the health-data help tool and a read-only HA system information call through the tools advertised by the current server.
     8. Restore observer timers to their previous active/enabled states.
     9. After startup finishes, check `/home/hermes/.hermes/logs/errors.log` and each `/home/hermes/.hermes/profiles/<profile>/logs/errors.log` for new `Failed to load plugin` entries since the restart.
     Resolve any plugin-load failure before accepting the update.
@@ -138,12 +134,12 @@ The October 15 record below describes the earlier enabled default.
     3. Prove a new terminal sees its existing durable home/workspace.
     4. Preserve cron IDs, schedules, model pins and delivery.
     5. Require the alive job to be enabled and no_agent.
-    6. Queue it with `cron.jobs.trigger_job('36f76a55200c')`.
+    6. Find the live liveness job ID in `hermes cron list` and pass it to `cron.jobs.trigger_job` in the selected runtime.
     7. Require its gateway-owned run and uptime-kuma's `verdict=ok units=2/2 webapp_http=200`.
     Test an upload through the Webapp and read it in a sandbox.
     CLI `cron run` can use a different secret environment.
 14. Close the window.
-    1. Verify the [reader tool surface](safer-web-reader.md#verification-record) with a dispatched public diagnostic.
+    1. Verify the [reader tool surface](safer-web-reader.md#verification-procedure) with a dispatched public diagnostic.
     2. Check stores with selected store SQLite.
     3. Check reboot-required while the hold remains installed.
     4. Perform an owed reboot under supervision.
@@ -157,167 +153,36 @@ The October 15 record below describes the earlier enabled default.
 
 The gateway Webapp replaced the external WebUI. Its old conversations were not migrated.
 The old hostname, Access app, dedicated phone credential, service and shared upload directory were retired together.
-The dashboard kept its separate Uptime policy. Older completion records below describe their deployment dates only.
+Keep the dashboard’s separate Uptime policy when editing Access.
 
-### Completion record: December 12, 2026
+### Lessons from application updates
 
-Core is stable **1.0.2**, `750c82d8c6ea29fe0d431cd71d4baef86692eb64`; external WebUI is stable **0.52.796**, `931f7013e1b973f096e02c8a8b14cfb25abdb0c7`.
-Native core update returned success; the selected PM uses Python 3.14.9 and SQLite 3.53.1.
-All six homes migrated to config **57** and state schema **35**, with successful `quick_check`.
-The built stamp matches core without `adoptedAt`, source completion is clear, native restart obligations cleared, and no VM reboot was owed.
-The reserved window ran 16:31:28–17:47:43 UTC; services were back by 17:03:52 UTC.
-Final checks passed all 56 live SQLite databases; the temporary reboot hold was removed last and apt policy restored to true/true/04:45.
-No core patch or PyYAML supplement was needed.
-The three services serve from the selected PM; authenticated browser surfaces and four existing messaging profiles passed.
-
-| Profiles | Main provider/model | Delegation |
-|---|---|---|
-| default, emh, hal | openai-codex / gpt-6.3-astra-900k | openai-codex / gpt-6.2-sol-900k |
-| web_watcher, safer_web_reader | openai-codex / gpt-6.3-astra-900k | Existing restricted surfaces preserved |
-| security_reviewer | nous / z-ai/glm-5.3 | Worker-only; unchanged |
-
-Actual Codex turns resolved **872000** context; default's main and helper endpoints are `https://chatgpt.com/backend-api/codex`.
-Default's saved endpoint is empty; no default model slot remains on Nous, including inactive MoA helper definitions.
-The real default delegate also used Codex/6.2 Sol with 872000 context.
-Saved high effort is preserved on default/emh/hal; unsaved watcher/reader settings retain the account's medium default.
-Saved `cache_ttl: 5m` remains: Anthropic cache markers do not govern Codex Responses.
-MoA is off on default/emh/hal after zero-use audits; definitions remain.
-Only emh job `66a476f57749` changed its model pin to gpt-6.2-sol-900k; job identities, schedules and delivery contracts remain intact.
-Dashboard sessions use the gateway.
-Four declined catalog plugins (google, hermes-mobile-app-connector, qqbot, weixin) remain disabled and uninstalled in every home; Hal's removed native homeassistant plugin stays absent.
-
-**Catalog availability remains a limit.** Core 1.0.2's offline 900k allowlist predates GPT-6.3.
-Without usable live/cached account windows, the saved 900k name can resolve to 272000 context and compaction near 136000.
-Acceptance proved 872000 at that time, not indefinite catalog availability.
-The authorized model-only fallback is `openai/gpt-6.1-sol-900k`, keeping Codex and the empty default endpoint; it was not needed.
-Real emh browser tool use, continuation, native manual compaction and another resumed tool turn passed on 6.3.
-Default, Hal and watcher browser tools, gateway-backed dashboard chat, the native fail-closed approval boundary, one native mail and one harmless HA logbook write passed.
-The mail adapter requires a `House: ` subject prefix; the acceptance mail used `House: Hermes 1.0 acceptance — test`.
-The gateway-owned alive job delivered `verdict=ok units=3/3 webui_http=200` to Kuma at 17:33:09 UTC.
-Desktop and reviewer stable images were pulled; refresh retained three busy containers instead of removing them.
-Managed terminal scope/mount parity and a normal default workspace create/read/remove turn passed.
-
-**Reviewer remains unavailable:** acceptance task `t_33459da7` hit `nous_auth_missing_access_token` before inference.
-The credential gap predates this update; there was no observed pre-window failing turn, and its latest earlier native run (November 9) was successful.
-The chief accepted reviewer runtime, report and tooling gates as outstanding; its route remains unchanged.
-The operator can restore its intended credential from a host shell:
+- A successful PM setup receipt can coexist with an interrupted application update. Check the source, install stamp, selected runtime and stored schemas together.
+- An older system SQLite can wrongly report FTS5 trigram corruption. Check the stopped copy using the selected store runtime.
+- Restart the serving processes before assessing Memory or plugin availability. A successful CLI probe alone does not establish gateway readiness.
+- When enabling Webapp for the first time, build missing browser assets with `hermes webapp --build-only`. Check protected routes with and without authentication.
+- Check the receiving MTA’s topmost Authentication-Results on a permitted message before trusting a mailbox pin. A successful connection is insufficient.
+- If a reviewer task reports `nous_auth_missing_access_token`, verify the intended provider first. For an approved Nous login the operator can run the following from a private terminal and then repeat the task.
 
 ```bash
 ssh -t hermes@hermes.cynexia.net '/home/hermes/.local/bin/hermes -p security_reviewer auth add nous --type oauth'
 ```
 
-That sign-in and a new reviewer verification remain follow-up work; no login was initiated during this update.
-Both acceptance board tasks were archived through native commands, preserving their results/history.
-Four observer timers were restored to their prior active/enabled states; existing observer failures remain outside this update.
-The complete stopped-state archive is retained in the private persistent directory `/Users/rob/.codex/hermes-recovery-20261212.xtecxz9c/`, mode 0700, archive mode 0600.
-Its SHA256 is `448d45501face33a1d9e9f6bc2e46c5efa54b6eaac4a262199f2dc7a91b8e23f`.
-All 55 copied SQLite databases passed local verification; disposable plaintext copies were removed.
-Retain the full credential-bearing archive until explicit deletion authorization; it is outside git.
-
-### Completion record: November 9, 2026
-
-Native `hermes update --yes --no-gateway-restart` advanced core from v0.22.5 to stable v0.23.0 at `2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19`.
-External WebUI remains stable v0.52.544 at `687d80333870c3797d6858738621fca13d1bf27a`, by operator choice.
-All six profiles use config version 52 and store schema 32.
-The selected PM runtime uses Python 3.14.9 and SQLite 3.53.1; all stores pass `quick_check`.
-The built stamp matches core, completion is clear, and both native owed-restart predicates are false.
-No local core patch, PyYAML supplement or backend migration was needed.
-
-The managed file now pins only Docker backend, host UID and `/workspace`.
-At that release the separate browser process still relied on profile copies.
-The five ordinary profiles keep desktop, and `security_reviewer` keeps its explicit stable scanner image.
-Both runtime readers agree on every image and existing mount.
-HAL already had its read-only reviewer-report bind before this window.
-Model/delegation pins, cron contracts, secret references, pruning at 90 days and promoted skills remain intact.
-HAL's `_left_core_installed` marker still contains `homeassistant`; its plugin directory remains absent.
-
-All three Hindsight copies are 1.2.4 at `f14cc1eb5624b0374cb4d82768eb2e0b9c21ae24` after individual safe scans and accepted native dependency prompts.
-The client and embed packages remain 0.10.3 under the widened upstream bounds.
-Actual dashboard Memory panels are ready, available and configured; each profile's plugin hub is enabled.
-Existing-bank reads passed for `hermes`, `hermes-emh` and `hermes-hal`; the first is empty, which is acceptable.
-No verification memory was retained to populate it.
-The existing scheduled backend canary passed; no new backend Job was created.
-
-At the end of the update, Webapp was enabled at its default `127.0.0.1:9120`, with empty `public_url`.
-Its browser bundle required the native `hermes webapp --build-only` build on first enablement.
-Anonymous HTML contains no browser credential; a protected read returns 401 without it and 200 with it.
-The credential directory/file modes are 0700/0600.
-The update made no LAN/public listener, tunnel or DNS change; the later [Webapp publication](#the-processes) is recorded below.
-Plugin auto-apply remains absent/off, Telegram topic transfer remains off, vault storage remains file, and advanced delegation was not installed.
-
-Authenticated dashboard MCP probes passed for Health-data, HA-MCP, emh mail and Foodnoms.
-Normal authenticated emh WebUI session `3dcee718a3a5` executed `how-to-use-health-data` and `list_available_accounts` successfully.
-One non-destructive approval refusal passed; no mail or HA write was requested.
-
-Reader diagnostic `t_79075aea` retained the four-capability boundary, read all nine release-note pieces and completed a valid envelope.
-Static reviewer diagnostic `t_c82a1689` used its fresh stable image, read-only inputs and writable own workspace.
-Its seven baked tools were present, with no findings or applicable tooling gaps in the narrow assessed scope.
-The final reviewer image ID was `sha256:b82ebbd0c6de0c96b81145115f6ebbf18ac45906fb3e70e809a341ab7f6f0016`.
-The existing refresh pulled both configured tags and removed no containers; default's native Docker workspace round trip passed.
-All four messaging profiles connected, and no new plugin-load error was found in any profile.
-HAL's existing fixture and native temporary-board checks passed without invoking its mail-sending trial runner.
-Kuma received the gateway-owned `verdict=ok units=3/3 webui_http=200` heartbeat at 12:51:03Z.
-
-The private stopped-state recovery archive remains under `/Users/rob/Downloads/hermes-recovery-20261109.NVJxrm/`, mode 0600 in a 0700 directory.
-Its SHA256 is `c151a16c711641a9657d987e5c2051b529498fe9d67dbaa1f3dc413cd640ff47`.
-Gzip/tar integrity and all 54 copied SQLite databases passed; disposable plaintext verification copies were removed.
-Those point-in-time reads did not exclude the historical browser memory-binding race.
-The four observer timers were restored active/enabled, and no reboot was owed.
-Effective reboot policy is true, WithUsers true, at 04:45.
-
-### Completion record: October 15, 2026
-
-Core HEAD is `5575a0859d6278bfcef79c28189a24594952efd3`; external WebUI stable **v0.52.458** is `fd0141fa196fe832171c9c0551bbb8205b6412d4`.
-The interrupted October 14 update receipt ended **failed** at 22:56Z; successful 23:26–23:28 receipts were PM syncs.
-An ordinary emh cron worker apparently triggered completion at 02:01Z (timing evidence; caller attribution is not proven), writing the built source stamp and clearing pending state without a new update receipt.
-The old serving units still had September 30 code loaded. The maintenance archived completed source/config 51/stores 30 first and **did not run a second completion**.
-After controlled migration/start all five configs remain schema 51 and all five stores are schema 31, passing quick_check with PM Python 3.14.7 / SQLite 3.53.1.
-System SQLite 3.46.1 can falsely report the newer FTS5 trigram index malformed; do not use it to diagnose these stores.
-
-The private recovery archive is `/Users/rob/Downloads/hermes-recovery-20261015/pre-completion.tar.gz`, 6,265,279,065 bytes, SHA256 `d4d974289b1f6fa367532241e761a56835473e604bfe9ae5005c2639b2ad5795`.
-Full extraction verified 214,826 entries and five profile plus 34 other SQLite stores; the 9.9 GiB plaintext verification copy was removed.
-The archive retains both untracked paths and the external legacy interpreter for recovery.
-Root grew once from 25 GiB to 50 GiB online; Docker remained 125 GiB on `/dev/sdb`. Proxmox uses thick LVM, with the pre-existing pending SSD flag retained and its pending size corrected to 50 GiB.
-
-Authenticated live Memory panels changed from inactive/unavailable to ready on default/emh/hal after the runtime restart; installed Plugin hubs show enabled Hindsight 1.2.2 at catalog commit `f843f173bb41f001e322cc83c917371639e47fbf`.
-Existing-memory readbacks returned 23/53/136 results respectively, without another write. The earlier repair's round-trip remains the write/read evidence.
-The new process/runtime fixed availability; the exact exception hidden by the old long-lived process was not established.
-All three serving processes run store Python 3.14.7; WebUI health, its read-only gateway-status action and a fresh normal chat passed.
-The actual uptime-kuma heartbeat at 07:43:48Z is `verdict=ok units=3/3 webui_http=200`.
-Mail pins are `EMAIL_AUTHSERV_ID=purelymail.com` in default/emh/hal/web_watcher; the first three had header evidence. web_watcher's inbox was still empty: confirm its first permitted message's topmost Authentication-Results before calling that mailbox pin verified.
-The three `sessions.auto_prune:false` overrides were removed while retention 90 was preserved; no manual purge or VACUUM ran.
-
-Stable WebUI [native PM startup](https://github.com/nesquena/hermes-webui/blob/fd0141fa196fe832171c9c0551bbb8205b6412d4/server.py#L112) and [YAML fallback](https://github.com/nesquena/hermes-webui/blob/fd0141fa196fe832171c9c0551bbb8205b6412d4/api/yaml_compat.py) admit existing ruamel/cryptography. No PyYAML supplement or separate venv was installed.
-[Issue #8113](https://github.com/nesquena/hermes-webui/issues/8113) concerns the Docker Python 3.12 dependency-marker failure; this VM's source deployment uses PM 3.14 and the shipped source fix. It does not establish that the Docker issue was fixed.
+Keep private recovery archives and their integrity records together under operator control. They contain credentials. Deletion requires explicit authorization.
 
 ### Reader managed-worker defect and local repair: issue 146
 
-At 5575a08, `agent/managed_worker.py` passes only `WORKER_DISABLED_TOOLSETS=('delegation',)` to the agent and loses the profile's `agent.disabled_toolsets:[kanban]`.
-Public diagnostic task `t_d80f1ad7` exposed thirteen unexpected Kanban tools; the unchanged broker refused both lifecycle operations and the task blocked without a result.
-A two-line constructor patch was briefly applied under ruling 7 and its fake-factory regression test went red then green.
-The operator then overruled ruling 7: the patch was reversed, its repository patch/test files removed, the follow-up public diagnostic archived, and the broker left unchanged.
-Core's tracked tree again matches 5575a08; only the two pre-existing untracked directories remain. There is **no local core patch or reapply step**.
-The later reader-fix ruling approved broker-local profile-scoped overrides, with an explicit `tools.override` grant only in the reader.
-Broker 1.1.0 enumerates every runtime kanban registration, hides its schema and refuses guessed calls without invoking the original handler.
-The strict four-tool guard and envelope validation remain unchanged.
-The deployment and five-part live verification are recorded in [safer-web-reader.md](safer-web-reader.md#verification-record); [issue 146](https://github.com/mnbf9rca/kubernetes_config/issues/146) retains the upstream defect history.
+A managed worker once lost its profile deny-list and exposed Kanban tools during a public diagnostic.
+The operator reversed the core patch. Do not reapply it.
+Use the reader-only override grant and [dispatched worker checks](safer-web-reader.md#verification-procedure).
+[Issue 146](https://github.com/mnbf9rca/kubernetes_config/issues/146) records the defect.
 After an update or restore, verify the dispatched surface before relying on this plugin workaround.
 
 ### Dashboard Migrate config
 
 The [System action](https://github.com/NousResearch/hermes-agent/blob/v0.23.0/hermes_cli/web_routers/status.py#L862) spawns `hermes config migrate` for the selected profile.
-Startup/update maintenance already migrated all six profiles to config version 52.
-Pressing it adds no schema upgrade, but the implementation still checks `.env` formatting and suspicious MCP entries. It is not a button needed to finish this maintenance.
-
-### Repair record: September 11, 2026
-
-The stale marker was preserved as `~/.hermes/fleet_restart_pending.saved-20260911T135304Z`.
-The incompatible Superpowers manifests were moved from `~/.hermes/plugins/superpowers` to `~/.hermes-disabled-plugins/superpowers-20260911T135304Z`.
-No plugin files were deleted.
-Credential checks found no Teams or Google Chat credentials in any profile, managed configuration, running service environment or Google credential files.
-The native CLI disabled `platforms/teams` and `platforms/google_chat` in all five profiles.
-The remaining user plugin, `safer-reader-broker`, passed `hermes plugins doctor --ci` with runtime discovery, parsing, import and registration clean.
-All four gateways were restarted; all six user units were active and the WebUI `/health` returned HTTP 200.
+Check the selected profile’s schema before migrating. The action can also inspect environment formatting and MCP entries.
+Preserve stale restart markers and incompatible plugin manifests privately before moving them out of discovery. Check unit logs and the live plugin list after restart.
 
 ## Rollback
 
@@ -328,14 +193,13 @@ Move each non-overlapping archived top-level destination into them; require the 
 **Never overlay a newer tree**: leftover PM state, migration manifests, drop-ins or WALs can make the restored combination incoherent.
 Restore original ownership/modes; run user daemon-reload. Keep failed-state trees intact and services disabled until the recovery start is chosen.
 Keep the live false reboot hold unchanged: exclude its archived reference leaf from extraction and never move the whole apt configuration directory.
-The October 15 archive is completed source/config 51/stores 30, not the older pending installation or a known healthy serving stack; restarting the original six units blindly is unsafe.
 Forward-only schema changes and pruning require the matching stores, and restoring loses writes since the recovery point.
 Do not erase ledgers, restore only Git, shrink disks, or roll back remote Hindsight banks.
 
 ## Topology: what runs where
 
 Each profile owns its persona, secrets, mailboxes, memories and sessions. The shared gateway serves all six profile contexts.
-Four profiles receive messages: default, emh, hal and web_watcher. safer_web_reader and security_reviewer are worker-only. The reader retains its broker boundary; the reviewer is advisory and has its own image and named board.
+Check the gateway’s profile connections and `hermes profile list` for admission. Keep quarantined reader and security review roles worker-only.
 
 ### The processes
 
@@ -346,15 +210,15 @@ Four profiles receive messages: default, emh, hal and web_watcher. safer_web_rea
 | `hermes-dashboard` | Profile administration and Memory/Plugins panels |9119|
 
 The homelab tunnel publishes the dashboard at `hermes.cynexia.com` and Webapp at `hermes-web.cynexia.com` behind Cloudflare Access.
-Ports 8642, 9119 and 9120 also answer on the trusted LAN. The VM has no host firewall.
-Webapp uses `webapp.host: 0.0.0.0` and `webapp.public_url: https://hermes-web.cynexia.com`, with `enabled: true` and default port 9120.
+Treat LAN listeners as reachable independently of Cloudflare. Inspect `ss -ltn` and the host firewall before relying on isolation.
+When publishing Webapp set `webapp.public_url` to `https://hermes-web.cynexia.com` and bind the listener for the tunnel.
 Its public URL declares the trusted browser host/origin and sign-in callback; the non-loopback listener requires its own sign-in.
-The separate self-hosted Access application `hermes-web` permits only `allow_cynexia_com`, with a 24-hour session.
+Check the Webapp policy and session length under Cloudflare Zero Trust → Access → Applications. Restrict browser access to the approved identity policy.
 The dashboard retains the shared email policy and its Uptime service policy.
 Each proxied CNAME targets the homelab tunnel. Homepage lists both services.
 The published Access gate is separate from each application's authentication.
 Lingering keeps the two user units running under the upstream PM runtime.
-The four `hal-ha-observer-{analyze,health,inventory,logbook}.timer` units are agent-authored, outside repository management, and were restored active/enabled. Their pre-existing failures were not repaired; their legacy interpreter needs separate investigation before any change that could write profile stores.
+Discover observer timers and their corresponding services with `systemctl --user list-timers --all`. Agent-owned timers are outside the host reinstall procedure.
 
 ### The state tree
 
@@ -368,11 +232,7 @@ The four `hal-ha-observer-{analyze,health,inventory,logbook}.timer` units are ag
   sandboxes/docker/<task-id>/home   each sandbox's writable /root
   workspace/                     the default profile's sandbox /workspace
   profiles/
-    emh/               config.yaml  .env  auth.json  workspace/  logs/  state.db  ...
-    hal/               the same three files, the same shape
-    web_watcher/       the same
-    safer_web_reader/  the same; worker-only, no separate gateway unit
-    security_reviewer/ the same; worker-only, reports in workspace and five enabled Trail of Bits skills
+    <profile>/         named home, settings, workspace and private records
 ```
 
 ### The three roles
@@ -394,11 +254,7 @@ Check authenticated profile replies separately from HTTP health.
 
 ### emh fitness and nutrition skill
 
-Only `emh` has the optional upstream [fitness-nutrition skill](https://hermes-agent.nousresearch.com/docs/user-guide/skills/optional/health/health-fitness-nutrition).
-It supplies deterministic Python calculators, wger exercise lookup and USDA FoodData Central lookup.
-Foodnoms remains emh's nutrition logger; installing this skill does not log meals.
-The installed version is `1.0.0`, copied from `optional-skills/health/fitness-nutrition` at core commit `5575a0859d6278bfcef79c28189a24594952efd3`.
-All four installed files match that source byte for byte.
+For an approved emh rebuild, the optional upstream [fitness-nutrition skill](https://hermes-agent.nousresearch.com/docs/user-guide/skills/optional/health/health-fitness-nutrition) provides calculators and lookup examples. A lookup does not log a meal.
 
 Install it for emh only:
 
@@ -406,11 +262,7 @@ Install it for emh only:
 /home/hermes/.local/bin/hermes -p emh skills install official/health/fitness-nutrition --yes
 ```
 
-The destination is `/home/hermes/.hermes/profiles/emh/skills/health/fitness-nutrition/`.
-The calculator is `scripts/body_calc.py` there and uses only Python's standard library in the desktop sandbox.
-The skill needs `curl` and `python`; its network calls go to `wger.de` and `api.nal.usda.gov`.
-
-The emh config adds this entry to its existing `secrets.onepassword.env` map:
+Check the installed skill and dependencies in the emh home. For authenticated USDA access, add this reference to the existing `secrets.onepassword.env` map:
 
 ```yaml
 secrets:
@@ -429,17 +281,12 @@ After changing the map or rotating the key, run `systemctl --user restart hermes
 The classic CLI's `/reload` only refreshes that client's `.env`; it does not refresh the gateway's 1Password snapshot.
 Never print the key or enable shell tracing around USDA requests.
 
-Verification on October 15 used a fresh emh chat through the shared gateway, not an independent CLI agent.
-Its desktop sandbox had Python `3.13.16`, `curl` and the real USDA key; no credential value was printed.
-The calculator returned BMI `22.2` for synthetic inputs `72 kg, 180 cm`, matching the independent calculation.
-USDA returned a banana result with FDC ID `173945`; wger returned exercise ID `9`, “2 Handed Kettlebell Swing”.
+Verify with synthetic inputs in a fresh authenticated Webapp conversation. Check both calculator and provider access without printing credentials.
 
-**The skill's wger name-search example is stale.**
 [wger 2.5 removed `/api/v2/exercise/search/`](https://github.com/wger-project/wger/releases/tag/2.5); that example returns HTTP 404.
 Use `/api/v2/exerciseinfo/` for exercise lookup; the gateway chat verified its JSON list with HTTP 200.
 **Pass `M` or `F` to `tdee` and `bodyfat`.**
 Any other sex value, including `male`, silently selects the female formula; `bodyfat` can also fail if the hip measurement is missing.
-The installed skill remains byte-identical to upstream; no local patch was added.
 
 ### What is shared and what is per profile
 
@@ -452,8 +299,8 @@ Two consequences have already cost time, and both come from sharing.
 **Keep secret names unique across the shared gateway.**
 Use [per-profile prefixes](#5-secrets-if-the-profile-needs-any) so environment fallback cannot select another mailbox.
 
-**Profiles invalidate each other's model login.**
-Profiles that select `model.provider: openai-codex` share the grant in `~/.hermes/auth.json`: each profile's own `auth.json` is empty of providers and falls back to the root file.
+**Concurrent refreshes can invalidate a shared grant.**
+For `openai-codex`, check the selected provider and the provider names in the profile and root `auth.json` files. Empty local providers can mean fallback to the shared grant. Never dump credentials.
 That provider rotates its refresh token on every refresh, so two processes refreshing the same grant leave one of them holding a revoked token (`_write_through_provider_state_to_global_root` in `agent/credential_pool.py` explains it, and its write-back is best effort).
 The failure reads `refresh_token_reused` in `~/.hermes/auth.json`, and re-authenticating is the only repair.
 
@@ -468,20 +315,19 @@ Without lingering, the `hermes` user manager stops when the last session ends.
 Every hermes user unit dies at the next reboot — **and the daily check dies with them**, because it runs as a cron job inside `hermes-gateway` rather than on a timer of its own.
 
 That is the nastiest failure mode here: **the monitor that would report the outage is itself down.**
-Nothing pushes, so uptime-kuma sees silence rather than a `down`, and `hermes-app-alive` stays green until its 24-hour heartbeat and 6-hour retry expire, about 30 hours after the last good beat.
+A stopped scheduler cannot send a failure. Use [Kuma’s live settings](uptime-kuma.md#monitor-list) to determine the silence window.
 Moving the check inside the gateway did not create that coupling — a user timer died with lingering too — but it tightened it: one process's death now stops both the thing being watched and the watching.
 
 One thing catches it sooner: the `hermes` HTTP monitor probes the dashboard on `hermes.cynexia.com`, and `hermes-dashboard` is one of the units that died, so that monitor goes red at its own interval.
-Read a red `hermes` beside a still-green `hermes-app-alive` as this failure until proven otherwise.
+If the external Hermes API check fails while the scheduler heartbeat is green, check lingering first.
 
 The reboot is automatic and can happen any night at 04:45 UTC, so an un-lingered rebuild is not a latent problem.
 It is a problem the first night.
 
 ## Reading a DOWN hermes-app-alive
 
-The daily check runs at **05:45 UTC**, one hour after the 04:45 automatic-reboot window, as a `no_agent` cron job inside the default gateway.
-The scheduler's ticker picks up a past-due job, so a run missed while the VM was rebooting is caught up rather than skipped.
-The monitor's heartbeat is 24 hours with one retry at 6 hours, so **a missing heartbeat alarms about 30 hours after the last good one**.
+Schedule the daily check an hour after the 04:45 UTC reboot window. Inspect `hermes cron list` in the default home for the effective schedule and last run. Check for a catch-up run after a reboot.
+Read the [live interval and retry settings](uptime-kuma.md#monitor-list) before estimating when silence will alert.
 
 | `verdict=` | What it means | First thing to do |
 |---|---|---|
@@ -517,7 +363,7 @@ make check-vm-scripts
 This VM-script guard runs in no preflight or schedule. The three image workflows cover InfluxDB MCP, Ente export and reviewer-image inputs; none of them runs this guard for installed VM scripts.
 Run this guard before installing repository-owned VM scripts.
 The files under `hermes-vm/` are not rendered by kustomize, so `make check-script-lint` cannot see them: `make check-vm-scripts` is their guard, and for this VM it is `shellcheck -s sh` over every `*.sh` under `hermes-vm/scripts/`, `scripts/check-ping-bodies.py hermes-vm` and the alive-check test `hermes-vm/scripts/test_hermes_app_alive.py`.
-The scripts it covers are `hermes-app-alive.sh` from step 2; since 2026-08-29 `hermes-sandbox-refresh.sh` from step 6; and since 2026-08-31 `hermes-profile-docker-setup.sh` from [step 7](#7-pin-the-docker-terminal-backend), which is run by hand per new profile and is on no schedule.
+For coverage inspect the paths in `make check-vm-scripts`. Passing checks validate repository files only.
 The same target also checks `nut-pi/scripts/`, including the `hc-mail` routing test.
 Run it by hand after touching machine scripts, and before copying them to their host.
 
@@ -546,7 +392,7 @@ loginctl enable-linger hermes
 
 ### 3. Create the monitor and store its token
 
-Create the `hermes-app-alive` push monitor in uptime-kuma by hand — a 24-hour heartbeat with one 6-hour retry — and store its push **token** at `op://hermes/hermes-app-alive/kuma-push-token`, typed `[text]`.
+Create a PUSH monitor for the daily scheduler heartbeat with enough grace for maintenance. Store the token as `[text]` at `op://hermes/hermes-app-alive/kuma-push-token`.
 The monitor and the vault field are both created by hand; no manifest in this estate assembles the URL.
 See [uptime-kuma.md](uptime-kuma.md#push-monitors).
 
@@ -592,7 +438,7 @@ The check runs as a **`no_agent`** cron job: the scheduler runs the script on sc
   '45 5 * * *'
 ```
 
-Run against the live CLI on August 27, 2026, so this is a transcript rather than a shape.
+Check `hermes cron create --help` on the installed release before using this example.
 Four details are easy to get wrong, and only the last of them fails quietly:
 
 - **The schedule is positional.**
@@ -612,7 +458,7 @@ Two things follow from the job living inside the agent rather than in systemd:
   A wedged-but-running `hermes-gateway` used to be invisible to every check on this page; a beat arriving at all means its scheduler ran a subprocess.
   This proves scheduler execution in the shared gateway, not each profile’s mailbox or worker health.
 - **The cron store is agent state, not a file this repository owns.**
-  A job lost to a rebuild, a restore or a hand edit produces silence, and silence is not reported until the monitor's 24-hour heartbeat and 6-hour retry lapse.
+  A lost job produces silence until the [configured window](uptime-kuma.md#monitor-list) expires.
   `hermes cron list` is the check; run it after any restore.
 
 ### 6. Install the sandbox refresh job
@@ -763,7 +609,7 @@ Every one of them fails silently if it is wrong.
    `apt.systemd.daily` guards its `unattended-upgrade` call with a **day-granular** interval — midnight today against midnight of the stamp's day — so once the stamp carries today's date a forced run is skipped and the mtime stays put.
    On a machine whose stamp is already fresh, confirm the mechanism tomorrow instead, by checking that its date has advanced.
 
-5. **The VM's timezone is still UTC.**
+5. **Check the VM uses UTC for maintenance.**
    The VM maintenance schedules use UTC; Hal’s house check uses Europe/London.
    A timezone drift can move maintenance into the reboot window:
 
@@ -779,7 +625,7 @@ Every one of them fails silently if it is wrong.
    ```
 
 7. **The token actually reaches the gateway-owned script.**
-   Check the existing job is enabled and no_agent, then call selected-runtime `cron.jobs.trigger_job('36f76a55200c')`.
+   Check the liveness job in `hermes cron list` is enabled and no-agent, then pass its ID to `cron.jobs.trigger_job` in the selected runtime.
    Read its gateway-owned result and the existing uptime-kuma heartbeat; require `verdict=ok units=2/2 webapp_http=200`.
    Do not substitute CLI `cron run`: it can resolve a fresh secret environment while the scheduled gateway still holds the old one.
    The scheduler uses bash for `.sh` files; lint remains POSIX sh.
@@ -806,7 +652,7 @@ So the first 04:45 window clears that backlog — correct behaviour, not a fault
 ## Creating a profile
 
 Adding a Hermes profile to this VM, in order.
-Worked end to end on `web_watcher` on August 31, 2026; every hazard below is one that run met or would have met.
+Check the new home before allowing work. Profile creation can introduce defaults the operator did not select.
 **Choose admission before creation:** either stop the shared gateway for the ordinary in-place flow, or use the fully staged native hot-add described in [Security reviewer operation](#security-reviewer-operation). Never expose a half-configured profile to live discovery. Configure terminal policy, platform disables and credentials before admission.
 
 Mailbox, secret and email steps are conditional. Isolated workers still need explicit mounts, adapter disables, admission and verification; do not run the ordinary workspace helper on them.
@@ -814,7 +660,7 @@ Mailbox, secret and email steps are conditional. Isolated workers still need exp
 ### 1. Create the profile
 
 Create a clean profile without inheriting default configuration.
-`hermes profile create <name>` seeds every bundled skill pack into `<profile home>/skills/` — 14 of them on August 31, 2026, so read the directory rather than that number.
+Inspect `<profile home>/skills/` after creation for bundled packs.
 Delete the directories the profile does not need, and **keep `<profile home>/skills/.bundled_manifest`** — that file is how `skills_sync` remembers a deletion, so a pack removed with the manifest intact stays removed instead of being restored on the next sync.
 
 ### 2. Copy the terminal policy
@@ -871,7 +717,7 @@ The **operator** adds `OP_SERVICE_ACCOUNT_TOKEN` to the profile's own `.env` by 
 
 **Give every variable in that map a name no other profile uses.**
 Prefix each name with the profile's own name, and use the prefixed name in every `${...}` placeholder that consumes it.
-Every profile on this VM carries its prefix as of September 6, 2026: `DEFAULT_`, `EMH_`, `HAL_` and `WEB_WATCHER_`.
+Inspect each profile’s secret mapping by variable name only.
 The prefix is the **profile** name, not the mailbox name — the default profile reads `kairos@cynexia.io` and its prefix is still `DEFAULT_`.
 
 The multiplexed gateway holds several profiles’ secret scopes in one process.
@@ -960,7 +806,7 @@ See [The docker terminal sandboxes](#the-docker-terminal-sandboxes).
 #### Hal: read-only tool-result spillover
 
 Hermes saves large tool results under `$HERMES_HOME/cache/spillover` and can return that host path to a card worker.
-The native spillover directory is fixed, so Hal adds one read-only identity bind rather than changing native storage.
+For Hal spillover access use one read-only identity bind for its own tool results.
 This exposes only Hal's own tool results; the reader profile and other profiles get no additional mount.
 
 1. Preserve Hal’s existing YAML `terminal.docker_volumes` entries.
@@ -974,13 +820,13 @@ This exposes only Hal's own tool results; the reader profile and other profiles 
 9. Confirm a write through that bind fails.
 
 The native `/root/.hermes/cache/spillover` alias alone did not cover the host path handed to Hal on 19 October.
-No whole-profile home, board database, other profile’s cache or credential directory is mounted for this fix.
+Do not mount a whole profile home, board database, other profile’s cache or credential directory.
 A spilled `kanban_show` reader result is still untrusted data when Hal reads it with `read_file`.
 
 ### 8. Shared gateway admission
 
 Do not create a `hermes-gateway-<name>` unit. Upstream multiplexing discovers profiles automatically; the one `hermes-gateway` unit serves messaging and worker contexts.
-Configure only the intended adapters. At 5575a08, a new fully configured profile can be published atomically and admitted through native `gateway/run_profile_reconcile.py` plus `hermes_cli.profiles._notify_multiplexer(name)`, without a shared restart. Stage it outside live discovery first. A worker-only profile has no messaging adapters and needs no separate unit.
+Configure only the intended adapters. Where supported by the installed runtime, a new fully configured profile can be published atomically and admitted through native `gateway/run_profile_reconcile.py` plus `hermes_cli.profiles._notify_multiplexer(name)`, without a shared restart. Stage it outside live discovery first. A worker-only profile has no messaging adapters and needs no separate unit.
 Restart the shared gateway when a change requires startup discovery.
 The daily check counts the shared gateway and dashboard.
 
@@ -1021,10 +867,9 @@ Do not delete it as redundant.
 | 04:45 | Automatic reboot | Reboot is **on**, by operator decision, August 26, 2026 |
 | 05:15, Sundays only | `hermes-sandbox-refresh`, as a cron job inside the default gateway | **Between** the reboot window and the daily check: the reboot has already left the sandboxes `exited`, which is the cheapest state to replace them in, and the removals are done before anything reports on the VM. Weekly; upstream desktop floats and the reviewer uses its separately configured derived image |
 | 05:45 | `hermes-app-alive`, as a cron job inside the default gateway | **One hour** after the reboot, so the reboot has finished and the lingering user units have come back before anything looks at them |
-| 06:15 | `security-reviewer-sweep.py`, a no-agent job owned by security_reviewer | Removes only expired final reports for closed reviewer tickets |
 
 Hal’s separate house-check schedule is 09:00 Europe/London, outside this UTC maintenance table.
-The three maintenance cron rows have no jitter: they are cron expressions in the agent's scheduler rather than systemd timers, and neither `RandomizedDelaySec` nor `Persistent=` applies to them.
+Check profile cron expressions separately from systemd timer jitter.
 Catch-up after a missed window comes from the scheduler's ticker picking up past-due jobs instead.
 
 Both apt drop-ins set `FixedRandomDelay=true`, so the offset is derived from the machine ID and unit name rather than re-rolled nightly.
@@ -1061,7 +906,7 @@ A secondary profile can fail while the shared process remains active; neither a 
 A fresh import can succeed while a long-lived process has stale modules: restart affected serving processes after repair and use actual authenticated panels.
 Hindsight's backend canary checks the backend, not every profile's admission/bank credentials or asynchronous retain path.
 A failed reader plugin or changed dispatch surface can leave research unavailable or widen its capabilities with every scheduled monitor green.
-Detection is daily; a missing heartbeat alarms only after its 24-hour interval and 6-hour retry. The external dashboard monitor catches a dead VM sooner.
+Check [Kuma’s retry settings](uptime-kuma.md#monitor-list) for the silence window. The external dashboard check can catch a dead VM sooner.
 Losing any cron job is agent-state loss: the alive job eventually alarms by silence, while refresh and reviewer cleanup have no heartbeat. Read the default, Hal and reviewer cron stores after restore.
 The daily check says nothing about apt timer age, Docker images, busy sandboxes or the weekly refresh's success; its run history remains the diagnostic record.
 No extra monitors were added.
@@ -1091,7 +936,7 @@ The detail, and `hermes cron list` as the check, is in [Create the daily check's
 Recorded so nobody rediscovers them.
 
 **`hermes` is not on the non-interactive ssh PATH.**
-That PATH is `/usr/local/bin:/usr/bin:/bin:/usr/games`, and `~/.local/bin` is not on it, so `ssh hermes@… 'hermes …'` fails with "command not found".
+Check `command -v hermes` in the calling shell. Non-interactive PATHs can omit `~/.local/bin`.
 Call `/home/hermes/.local/bin/hermes` — the published PM-aware launcher.
 A `systemd-run --user` unit gets the same clean environment and needs the same absolute path.
 
@@ -1113,7 +958,7 @@ Shared profile logs omit PID attribution, so a line in one file alone does not p
 Use successful live actions instead of changing logging configuration or investigating an absent line after those actions pass.
 
 **Update snapshots live in `~/.hermes/backups/`**, not `~/.hermes/pre_update_backups/` — an earlier draft of this design named the second path and it does not exist.
-Retention is five snapshots, pruned after each write and floored at one, at roughly 200 MiB each.
+Check `du -sh ~/.hermes/backups` and review retention before relying on a specific snapshot.
 
 The dashboard cron panel uses the default API server on port 8642.
 Keep that listener when changing the browser interface. Disabled per-profile API settings are separate.
@@ -1123,25 +968,18 @@ See [network access](homelab.md#network-access) for the LAN trust boundary.
 Only verify `/p/<profile>/` callers where that adapter is actually configured; do not assume the aggregate gateway state lists secondary mailbox connections.
 
 **`/var/lib/docker` is a disk of its own, and nothing backs it up.**
-A second 125 GiB virtio-scsi disk on the thick-LVM vmdata pool (SCSI 1, discard and SSD emulation on) was added to VM 103 on August 29, 2026, formatted `mkfs.ext4 -m 0 -L dockerdata` and mounted at `/var/lib/docker` from `/etc/fstab` by UUID, with `defaults,nofail,x-systemd.device-timeout=30s 0 2`.
+A separate virtio-scsi disk on the thick-LVM vmdata pool (SCSI 1, discard and SSD emulation on) was added to VM 103 on August 29, 2026, formatted `mkfs.ext4 -m 0 -L dockerdata` and mounted at `/var/lib/docker` from `/etc/fstab` by UUID, with `defaults,nofail,x-systemd.device-timeout=30s 0 2`.
 Three of those choices are deliberate and should survive a rebuild.
 `nofail` with the 30-second device timeout keeps a dead data disk from hanging the boot: the VM must come back without docker rather than not come back.
 `-m 0` drops the 5% root reserve, which exists to keep a full root filesystem usable and buys nothing on a disk holding only images and containers.
 And **Proxmox Backup is off for this disk**, because everything on it is re-pullable — images come from a registry, and a sandbox container is recreated on demand.
 The durable sandbox state is not here: it is under `~/.hermes` on the root disk, which the nightly zip covers.
 
-The old `/var/lib/docker` was empty when the new disk was mounted, so nothing was migrated onto it.
-It had held one thing: **open-webui**, installed on June 26, 2026 as an undocumented experiment — a generic chat frontend pointed at the default profile's API server on 8642 and exposed on the LAN on port 3000, in no tunnel ingress and in no backup.
-Its container, image and `open-webui-data` volume were removed on August 29, 2026, and the volume's contents went with it, deliberately.
-
-The daemon is the rootful system one on the default context, with its root directory at `/var/lib/docker`.
-There is no rootless install and no second context.
+Check `findmnt /var/lib/docker`, `df -h / /var/lib/docker`, `docker context show` and `docker info --format '{{.DockerRootDir}}'` before cleanup.
 
 ### The docker terminal sandboxes
 
-Updated October 15, 2026: root 50 GiB, separate Docker disk 125 GiB; desktop image is floating and pulled weekly.
-
-All six profiles use Docker. The quarantined reader still lacks terminal capability.
+Treat the following as the managed policy to check against `/etc/hermes/config.yaml` and the effective profile configuration. Quarantine must exclude terminal access even when a Docker backend is configured.
 
 | Setting | Value | Source |
 |---|---|---|
@@ -1152,8 +990,7 @@ All six profiles use Docker. The quarantined reader still lacks terminal capabil
 |`terminal.docker_volumes`|Workspace and custom mounts|Profile only|
 
 The managed file is root-owned 0644 in a 0755 directory.
-Desktop digest observed October 15: `sha256:c7d8607d076f26a64e0bd6828f74e1764af43fe3281368188459bb693bfa7567`, image 3,050,982,704 bytes.
-The existing refresh removed only idle old containers. A fresh hal terminal used desktop with the previous home/workspace mounts and a successful host→container→host diagnostic file round-trip; the diagnostic file was removed.
+Use `docker image inspect --format '{{json .RepoDigests}}' <image>` and compare with the active container image before reclaiming anything.
 
 The default profile's workspace is `/home/hermes/.hermes/workspace`, created for this; every other profile's is `workspace` inside its own profile home.
 A settings change takes effect on the next admitted profile turn or after restarting the shared gateway when startup discovery is involved.
@@ -1167,7 +1004,7 @@ Core mounts that directory read-only at `/root/.hermes/attachments`. No shared i
 | Entry | Why |
 |---|---|
 | `<workspace>:/workspace` | The sandbox's working directory, matching `terminal.cwd` |
-| `<workspace>:<workspace>` | Only emh and Hal among interactive profiles. Their skills or persona use absolute host paths. |
+| `<workspace>:<workspace>` | Only for approved profiles that require an absolute host path |
 | HAL only: `<scripts>:<scripts>:rw` | Shared script directory at `/home/hermes/.hermes/profiles/hal/scripts/`; the live daily runner is Hal-owned; the repository holds a snapshot |
 | HAL only: `<spillover>:<spillover>:ro` | Oversized tool results at `/home/hermes/.hermes/profiles/hal/cache/spillover/`, readable at the host path returned to the worker |
 
@@ -1185,7 +1022,7 @@ Hermes mounts the profile workspace at `/workspace`, along with skills, caches a
 Anything written elsewhere in the container filesystem is lost when the container is recreated, so a user-level package install that lands under the mounted home survives a recreation and one that lands in `/usr` does not.
 The workspace, home and HAL scripts sit under `~/.hermes`, so they ride the nightly `hermes backup` zip.
 
-**`docker rm -f` on a sandbox is safe while its profile is idle**, verified by removing one and letting it come back.
+**Remove only proven-idle sandboxes after checking persistent mounts and disposable writes.**
 The next terminal call builds a new container from the local image, with no gateway restart involved.
 That is also the whole of the image-update mechanism: a `docker pull` never touches an existing container, so **removal and recreation is the update**, which is what `hermes-sandbox-refresh` exists to do.
 
@@ -1199,15 +1036,7 @@ The scheduler runs them as plain host subprocesses (`subprocess.Popen` in `cron/
 
 ### HAL's own script cron jobs
 
-Hal’s active daily job is `ha-daily-health-email` (`e6a2fb6484b8`), at 09:00 Europe/London.
-It runs Hal's live `hal-daily-check-morning.py` without an agent; the repository holds a snapshot.
-The old 08:15 producer `9f6d4108c6a6` and its retired pipeline files were deleted on 24 October 2026.
-`ha-observer-weekly-audit` (`ea2df3246202`) remains a separate weekly agent job.
-The weekly audit’s browser origin was unavailable at retirement. Hal owns delivery changes.
-The [Hal persona](../../hermes-vm/profiles/hal/SOUL.md#weekly-audit--ea2df3246202) retains that audit’s checklist and report format.
-Agent-authored observer timers are also separate from the daily pipeline.
-Profile-owned cron list, edit and run operations use Hal’s store under the shared gateway.
-The default profile owns the alive and sandbox-refresh jobs above.
+Find Hal’s jobs in `~/.local/bin/hermes -p hal cron list`. Check the entry point and delivery target in that profile, especially after retiring a browser or restoring a schedule.
 
 Hal’s script directory is `/home/hermes/.hermes/profiles/hal/scripts/`.
 It contains the installed repository files and can also contain legacy agent-authored scripts.
@@ -1220,8 +1049,8 @@ terminal:
     - /home/hermes/.hermes/profiles/hal/scripts:/home/hermes/.hermes/profiles/hal/scripts:rw
 ```
 
-HAL writes, reads and edits a script at that identical absolute path inside Docker and on the host.
-A no-agent script job names only the relative filename, such as `hal-daily-check-morning.py`.
+The identity mount makes a sandbox edit visible at the same absolute path on the host.
+A no-agent script job uses a relative filename.
 The host gateway resolves it beneath HAL's own `scripts/` and executes it as the host `hermes` user, without a model turn.
 The workspace's `/workspace` alias and host-path identity mount do not cover this directory.
 A script written to the sandbox's `/root/.hermes/scripts/` instead lands in its persistent container home, not the scheduler's script directory.
@@ -1232,20 +1061,11 @@ Keep Hal’s environment volume list synchronized with YAML using `--sync-mounts
 Recreate only idle HAL containers; preserve their host-backed home and workspace.
 An existing container retains its old bind layout until recreation.
 Verify the scripts path through a fresh Hal Webapp session.
-The [Hal persona snapshot](../../hermes-vm/profiles/hal/SOUL.md) records this convention.
-Hal's live persona at `/home/hermes/.hermes/profiles/hal/SOUL.md` and guide at `/home/hermes/.hermes/profiles/hal/workspace/HA-WATCH.md` are authoritative.
-Restore Hal's backed-up live profile on rebuild; repository snapshots are references for missing material, not files to copy over its learning.
-`deliver=local` keeps stdout in the host cron run record; that output directory is not part of the scripts bind.
-No repository checkout or cron-store mount is needed.
+Preserve the live persona, allowlist and learned changes. Use the backed-up profile for recovery and compare targeted changes before restoring.
 
 ### Hal daily house check
 
-The [Hal daily-check runbook](hal-daily-check.md) describes the flow, files, state, retries, diagnostics, monitor verdicts, trial command and targeted rollback.
-The [Hal guide snapshot](../../hermes-vm/profiles/hal/HA-WATCH.md) and [persona snapshot](../../hermes-vm/profiles/hal/SOUL.md) describe its task and prose rules.
-Hal owns its live profile and learns there; make targeted live edits or give Hal instructions instead of installing repository snapshots.
-The 11 November 2026 ruling lets Hal maintain an automatic-update allowlist in its live guide and install entries under their conditions.
-The initial Kiosk Satellite entry requires verified release notes and holds for explicit manual steps or unverifiable notes.
-The morning script collects facts and sends without an agent; later native cards provide update assessments and device look-overs.
+See [the daily check contract](hal-daily-check.md) for the 09:00 Europe/London report, authenticated replies and conditions for automatic installations.
 
 ### Hal’s Home Assistant connection
 
@@ -1253,17 +1073,14 @@ On 15 December 2026, Hal’s `HA-MCP` entry switched to the native Home Assistan
 The endpoint is `https://homeassistant.cynexia.net/api/mcp`.
 **That URL is not a secret and may be written plainly.**
 The credential is the bearer token, which is a secret and is referenced only by its `op://` path.
-In Hal’s `config.yaml`, `secrets.onepassword.env` maps `HAL_HA_MCP_TOKEN` to `op://hermes/homeassistant/token`.
-Hermes substitutes that variable into the MCP bearer header at runtime.
+For recovery use `op://hermes/homeassistant/token` for the existing hermes user. Resolve the bearer header at runtime. Keep the runner’s mapping separate from MCP.
 
 The Home Assistant MCP add-on that Hal used before is retired.
 Its URL embedded an access key, so the URL itself was a secret and was held in `HAL_HA_MCP_URL`; that key died with the add-on.
-`HAL_HA_MCP_URL` therefore no longer names a secret: do not protect, log or rotate the address as one.
-The repository snapshots `hermes-vm/scripts/hal-reply-actions.py` and `hermes-vm/scripts/hal-daily-check/test_hal_reply_actions.py` still read `HAL_HA_MCP_URL` from Hal's secret scope and send no bearer header.
-Hal owns its live scripts, so read the live copy before relying on a saved timed restart.
-The morning runner resolves the same `hermes` account token separately as `HAL_DAILY_RUNNER_HASS_TOKEN` in a private mapping.
-Hal’s stdio MCP servers inherit the profile secret map, so the mail server process also holds the Home Assistant admin token.
-Hal’s 1Password cache retains resolved values on disk with a 300-second reuse window.
+Do not restore the retired add-on mapping.
+To investigate a timed restart, inspect the live Hal profile’s plugin registration and scheduled command, then check Home Assistant for the outcome.
+Profile-level credentials can reach stdio children, including mail servers. Audit inheritance without printing values.
+A 1Password cache can retain resolved credentials on disk.
 Treat the cache as sensitive.
 To rotate, create a replacement token in Home Assistant and update the shared 1Password field.
 Allow the cache to expire, restart the shared gateway and verify both MCP access and the morning runner before revoking the old token in Home Assistant.
@@ -1284,8 +1101,7 @@ Code rollback applies [targeted inverse hunks from the change's diff](hal-daily-
 
 ### `hermes` CLI spellings
 
-Recorded from the August 26, 2026 survey.
-Three of these were wrong in earlier drafts and one reported contradiction was a false alarm.
+Check each spelling with the PM-aware launcher’s `--help`.
 
 | Spelling | Note |
 |---|---|
@@ -1297,16 +1113,13 @@ Three of these were wrong in earlier drafts and one reported contradiction was a
 
 ### Security reviewer sandbox image
 
-The deployed `security_reviewer` uses its own `terminal.docker_image` and matching `.env` fallback:
+Use the signed reviewer image for the isolated reviewer role, keeping YAML and the environment fallback consistent.
 
 ```text
 ghcr.io/mnbf9rca/hermes-security-reviewer:stable
 ```
 
-The signed candidate was deployed before merge by operator ruling.
-After promotion, the profile switched to `stable` on October 16; it resolved to the same verified digest `sha256:5a34087dbcdd4dd91315f0546db8d9125691dcc04c4210dfc306a4fdf304ac03`, image config `sha256:e2b75dd66b889c671dab4e616ebb49102793084c99e07bdea5a99577776a73d3`.
-Both YAML and env select stable; all mounts are preserved.
-The five other profiles keep `nousresearch/hermes-sandbox:desktop`; managed scope no longer pins an image.
+Compare the promoted digest with the running sandbox before relying on updated tools. Preserve the other profiles’ image choices.
 The reviewer base deliberately trails their floating image by at least seven days.
 
 `hermes-vm/sandbox-image/` builds `ghcr.io/mnbf9rca/hermes-security-reviewer` for linux/amd64 from a versioned `vX.Y.Z-desktop@sha256:...` base. It preserves the desktop runtime and adds ShellCheck, Bandit, Gitleaks, Semgrep, ruff, yamllint and CodeQL. Native release archives, including the CodeQL bundle, have committed SHA-256 checksums; `pyproject.toml` declares the four direct Python tools and `uv.lock` records their resolved closure and artifact hashes. A tag-and-digest-pinned uv image supplies `uv sync --locked --no-dev --no-build` into the tools venv; installation consumes the lock without resolving and must pass `uv pip check`. There are no runtime tool installs. Trivy and pip-audit are not included.
@@ -1357,33 +1170,29 @@ Do not change registry stable or managed scope to roll back one profile.
 
 ### Security reviewer operation
 
-`R` below means `/home/hermes/.hermes/profiles/security_reviewer`. The deployed model is `z-ai/glm-5.3` through `nous`, shared provider login, with no copied credentials. All messaging/API adapters are disabled, `mcp_servers` is empty, external memory is unconfigured and 1Password is disabled. The CLI/managed worker surface is `[web, file, terminal, skills, kanban]`, plus the additive request tool below. No HA, mail, MCP, cronjob toolset or host-shell bridge is provided. The [canonical persona](../../hermes-vm/profiles/security_reviewer/SOUL.md) treats targets as untrusted data: static inspection only, no target scripts/tests/hooks/builds, installs, automatic fixes or publication.
+`R` below means `/home/hermes/.hermes/profiles/security_reviewer`. Check the selected provider and model in the profile before troubleshooting an authentication failure.
 
 File tickets on explicit board `security_reviewer`, assigned to `security_reviewer`, with absolute input paths, snapshot and scope. Ordinary tickets inherit its model; do not set provider/model overrides. Native board creation leaves the global current-board pointer unchanged. The board is routing, not an ACL. The operator accepted ordinary `kanban_create` authority, including its ability to dispatch another profile with a reviewer-written body; the persona forbids doing so. This is not a review gate on HAL or another agent.
 
-The reviewer mounts existing other profiles' workspace/scripts/skills directories at identical absolute paths read-only; missing directories are omitted. Its own workspace is writable at `/workspace` and its host path. There is no custom writable scripts, shared attachments, whole-profile-home, board database or Docker socket bind. Upstream still provides its normal writable sandbox home and read-only own-profile media/cache/skills mounts. Read-only inputs prevent ordinary edits, not network disclosure: the reviewer retains web and terminal network access.
+Allow only approved read-only inputs, at identical absolute paths. Keep report output in the reviewer’s writable workspace. Exclude profile homes, board databases, shared attachments, writable host scripts and the Docker socket. Read-only mounts do not prevent network disclosure.
 
-Default, emh, hal and web_watcher have this read-only report bind in saved YAML and matching single-quoted JSON `.env`:
+For authorized requesters check for this read-only report bind in both saved YAML and the environment fallback.
 
 ```text
 /home/hermes/.hermes/profiles/security_reviewer/workspace:/home/hermes/.hermes/profiles/security_reviewer/workspace:ro
 ```
 
-HAL's bind was already installed before the November 9 update baseline; no owed-bind change remains.
-Its scripts and spillover binds remain alongside the report bind.
-`safer_web_reader` is excluded from requester/report mounts.
+Preserve unrelated binds. Exclude the quarantined reader from requester and report mounts.
 
-Admission at 5575a08 used native clean creation outside live discovery, complete offline configuration, atomic rename into `profiles/security_reviewer`, then native reconcile notification. No serving process restarted. Default's actual Docker terminal read the completed review by hash and refused a neighboring write; the reviewer's input write was refused and its own workspace write reached the host. HAL remained untouched.
+Require a report path, verdict, input revision, evidence and tooling gaps on completion. A missing check is unassessed. Repeat gaps in the task summary.
 
-Each review/question atomically finalizes `R/workspace/reports/<task-id>/report.md` and completes its own card with that absolute path, verdict/answer, input hash/revision, evidence/limitations and **Tooling gaps:**. Missing or failed checks are unassessed, never clean; repeat non-empty gaps in the completion summary. Question `t_2cd8fa76`, static review `t_63805e4d` and controlled missing-CodeQL check `t_32c26f43` exercised the live route on October 15. Actual managed sessions billed Nous using GLM-5.3; all six tools passed positive/clean fixtures inside the live non-root reviewer container.
-
-The [reviewer-tooling-request plugin](../../hermes-vm/plugins/reviewer-tooling-request/) adds only `reviewer_tooling_request(tool, reason, report_path)` to kanban, with no override grant. Native reviewer task/run/board/claim and a live worker lease/PID must match; delegated/unbound calls are refused. Finalize the invoking task's regular report first. Its fixed root-home board path is `~/.hermes/kanban/boards/security_reviewer/kanban.db`; the handler creates/reuses a native `Tooling request` with NULL assignee, blocked status and `security-reviewer-tooling:<normalized-tool>` idempotency key. Keep dispatcher `kanban.default_assignee` unset; the narrow plugin bypasses the dispatcher assignment wrapper deliberately. Operator alone installs tools or closes requests. Acceptance called the tool twice and left one acceptance-only CodeQL card `t_97eafaad`, unassigned/blocked with no worker. Keep it blocked until the CodeQL image merges and stable is adopted; then complete it with a summary that CodeQL is baked in, and recreate only an idle reviewer container.
+Check `hermes kanban --board security_reviewer list` for tooling requests. Require a matching live worker claim, a finalized report and a self-contained reason. Keep `kanban.default_assignee` unset. Only the operator may install tools or close requests.
 
 An open tooling request does not retain its linked completed review report. Put a self-contained check/reason in the card. A done, non-archived request absorbs later requests for that tool; archive it to allow a new request. Neither limit makes a missing check assessed.
 
-Five complete Trail of Bits directories at `1f68e03536f7980d4c0e6869596f708043a19443` are enabled under `R/skills/`: differential-review, sharp-edges, vulnerability-triage-brocards, fp-check and variant-analysis. The operator enabled them on October 16 after content-review ticket `t_d1612857`. All 55 original skill/support files and the root LICENSE were preserved byte-for-byte; PROVENANCE.md retains attribution and records activation. Installed `skills_list` lists all five without a restart. All five are equally discoverable; matching-ticket selection and unsupported named-agent/deep routes are persona guidance, not loader enforcement.
+Review third-party skills before activation. Preserve provenance and licensing. Persona guidance does not enforce tool restrictions.
 
-The host-installed [sweep](../../hermes-vm/scripts/security-reviewer-sweep.py) lives at `R/scripts/security-reviewer-sweep.py`; it is not a writable sandbox scripts mount. Native profile-owned job `4727a4af2e24` runs `15 6 * * *`, UTC, `no_agent`, `deliver=local`. It only deletes final report directories older than 30 days whose own task is still done/archived, reads the named board without initialization/writes, and keeps unknown/open/error/symlink cases. It never closes tickets or sweeps skills. Before enabling or troubleshooting it:
+For report cleanup check the profile schedule and its selected script before running a dry run. Only final reports older than 30 days for completed or archived tasks are eligible. Preserve unknown, open, symlink and error cases. Never grant the sandbox a writable host script mount. Use the example only if the live command supports it.
 
 ```sh
 /usr/bin/python3 /home/hermes/.hermes/profiles/security_reviewer/scripts/security-reviewer-sweep.py --dry-run
@@ -1392,7 +1201,7 @@ The host-installed [sweep](../../hermes-vm/scripts/security-reviewer-sweep.py) l
 
 Pause that job to roll back cleanup. The private deployment-time backup is for diagnosis only; do not restore requester `config.yaml` or `.env` over current files, because that would undo later unrelated changes, including the shared root configuration.
 
-To remove report access, apply these steps to `default`, `emh`, `hal` and `web_watcher`:
+To remove report access for each authorized requester:
 
 1. Delete only the exact reviewer-report entry above from saved YAML `terminal.docker_volumes`, preserving every other mount and setting.
 2. Run `/home/hermes/.hermes/scripts/hermes-profile-docker-setup.sh <profile> --sync-mounts` for that requester, including `default`.
@@ -1403,7 +1212,7 @@ For full removal:
 
 1. Park ready reviewer tickets or remove its board from dispatch through the native board lifecycle.
 2. Wait for running reviewer work to finish.
-3. Pause sweep job `4727a4af2e24`.
+3. Pause the cleanup job identified by `hermes -p security_reviewer cron list`.
 4. Disable the profile-local tooling-request plugin.
 5. Preserve wanted reports, persona, configuration and enabled skills privately.
 6. Remove report access with the four steps above.

@@ -238,9 +238,9 @@ A quiet day is a verdict and two lines.
 Plain English throughout: no jargon, no codes, no invented terms.
 Operator ruling, 2026-10-17, after the first Hal morning email arrived as 84 lines of diagnostics with the summary at the bottom: the operator read it as unusable, and the fault was a class of message, not one layout.
 
-Hal acts on explicit operator email replies and its standing automatic-update allowlist under each entry's conditions.
-Operator ruling, 2026-11-11: Hal is authoritative over its live profile and learns there; repository copies are snapshots.
-Operator ruling, 2026-11-11: Agents have agency; Hal installs updates on its operator-maintained allowlist under each entry's conditions.
+Operator ruling, 2026-11-11. Hal owns its profile. An explicit reply authorizes only the requested action.
+The operator also authorizes automatic updates on the standing allowlist when every condition on the entry is met.
+See [the reply contract](hal-daily-check.md).
 
 ## Publication to third parties
 
@@ -252,9 +252,22 @@ Publishing to the operator's own repositories has standing approval under the 20
 
 ## Documentation rules
 
+**Operator ruling, 2026-12-19. Document the decision and the lookup.**
+Keep the design, reasons, procedures, hazards and incidents that explain a constraint.
+For a count, version, UI setting, rollout result or ticket state, give the command or screen that answers the question.
+Keep a repository-defined limit when its rationale matters and point to the setting that enforces it.
+
+**Operator ruling, 2026-12-19. An agent owns its live profile.**
+Document the operator’s authority, expected interactions, managed infrastructure and recovery boundaries.
+For agent-owned scripts, plugins, skills, persona, jobs, memory and configuration, consult the profile on the Hermes VM at `~/.hermes/profiles/<profile>/` or `~/.hermes/` for the default.
+A copy under `hermes-vm/` is a dated snapshot for review or recovery.
+Use `git log -1 --format=%cs -- <path>` for the repository revision date and the capture record for the observation date.
+A commit date alone cannot prove when a live file was copied.
+Check the live owner and preserve newer work before proposing a restore.
+
 **Documentation, not agent memories.**
 Do not record repo, cluster, or account state in an agent's private memory system — that hides operational knowledge from the operator, from other agents, and from review.
-Anything worth remembering goes in `docs/` or `AGENTS.md`, where it is versioned, diffable and shared.
+Keep durable operational knowledge in `docs/` or `AGENTS.md` where the operator can review it.
 This applies to facts about adjacent infrastructure the repo touches (VMs, DNS, Cloudflare account state), not just the manifests themselves.
 It covers the operator's working-style preferences and process rulings too: how the operator wants agents to work is never a private-memory entry, it belongs in `AGENTS.md`, where every session reads it.
 Restated on 2026-09-02 after an agent wrote a preference into its memory store despite this rule.

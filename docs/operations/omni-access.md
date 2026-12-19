@@ -1,7 +1,6 @@
 # Bootstrapping a new workstation
 
 Getting `omnictl`, `kubectl` and `talosctl` working on a machine that has **never** connected to the Omni instance.
-Everything below was verified end-to-end on a clean machine on 2026-08-19.
 
 This repo is public: the Omni service URL and the sign-in identity are **not** written here as literal values.
 They live in 1Password, and every command below reads them at run time with `op read`, the convention the rest of the repo uses for secrets.

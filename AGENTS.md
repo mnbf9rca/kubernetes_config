@@ -81,7 +81,7 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
   A `PENDING` or failing check, Renovate's `renovate/stability-days` included, means the pull request is not this session's work: leave it open and say so at the close.
   Deploy-then-merge does not override this.
   The repository accepts squash merges only: `gh pr merge <n> --squash --delete-branch`.
-  Detail and the three image workflows: `docs/operations/estate-updates.md#status-checks-and-the-image-workflows`.
+  See `docs/operations/estate-updates.md#status-checks-and-the-image-workflows`.
 - **Rebase a branch onto a freshly fetched `origin/master` before every commit to it, not only before an apply.**
   A stale branch is a revert of everything merged since it was cut, documentation-only branches included.
   Read this before you commit and again before you merge:
@@ -131,7 +131,7 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
   Documentation-only work takes the light path: no written brief, no reviewer round and no report.
   Detail: `docs/operations/agent-teams.md#dispatch-rules-for-the-chief-of-staff`.
 - **A message to the operator answers "what do I need to know or do", in plain English, and nothing else.**
-  This covers every channel: a chief-of-staff reply, a Hal email, a heartbeat message, a pull request body.
+  Apply this to every operator-facing channel.
   Lead with the verdict, then the items that need the operator (what happened, why it matters, what to do), then what changed, then one line on whether the agent could do its job.
   Working state, ids, codes and hedges stay in the agent's ledger or log; turn a value into its meaning before it leaves.
   No jargon, no codes, no invented terms.
@@ -152,17 +152,16 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
   A runbook an agent executes is simple steps plus latent sharp edges, and nothing else.
   A design review needs a seat whose only brief is deletion; the spec or plan's own author cannot fill it.
   Detail for the rules in these four bullets: `docs/operations/agent-teams.md#design-and-scope-rules`.
-- **Documentation, not agent memories.**
-  Do not record repo, cluster, account or adjacent-infrastructure state, or the operator's working-style preferences and process rulings, in an agent's private memory system.
-  Operational knowledge goes in the relevant `docs/` file; add a pointer here only if it changes how an agent edits the repo.
-  How the operator wants agents to work belongs in this file.
+- **Keep project and infrastructure knowledge in shared docs and operator preferences and rulings here.** Never store either in private agent memory. Link here when a rule affects repository edits.
 - **Markdown is not hard-wrapped** (operator ruling, 2026-08-27).
   Write one line per sentence, or per paragraph where a paragraph is one thought.
   Files that ship to a machine and are read with `cat` or `less` keep their roughly 80-column wrapping; no Markdown file is in that set.
   GitHub pull request bodies and comments take one line per paragraph.
 - **Leave the whole file better than you found it.**
   When you edit a document, run a prose-quality pass over all of it, and pass that instruction on to any subagent you give documentation work.
-  Detail for the three documentation rules: `docs/operations/agent-teams.md#documentation-rules`.
+- **2026-12-19 operator ruling.** Document design, decisions, procedures and hazards. Give the lookup instead of live values.
+- **2026-12-19 operator ruling.** Agents own their live profiles. Document operator rulings, contracts and infrastructure. Treat agent files here as dated snapshots.
+  See [documentation rules](docs/operations/agent-teams.md#documentation-rules).
 
 ## Clusters at a glance
 
@@ -283,7 +282,7 @@ Don't cross them.
 | `monitoring.md` | How failures get noticed: triage, probes, CronJob deadlines, backup gates, push monitors, disclosure rules |
 | `uptime-kuma.md` | Monitor standards, UI and database access, Cloudflare Access bypass |
 | `hindsight.md` | The `hindsight` namespace: memory backend for the Hermes profiles, upgrade and restore runbooks |
-| `estate-updates.md` | How the estate gets patched: floating workloads, Renovate scope, status checks, image workflows, version ledger; the session is the `/update-estate` skill |
+| `estate-updates.md` | Updates, checks, image delivery and live version queries |
 | `hermes-vm.md` | The Hermes VM: application updates, install, docker sandboxes, profiles, security reviewer |
 | `hal-daily-check.md` | Hal's 09:00 house check |
 | `safer-web-reader.md` | The quarantined web-reader profile and its broker |
@@ -308,7 +307,7 @@ kubernetes_config/
 ├── .github/workflows/    # signed image builds: InfluxDB MCP, Ente export, reviewer sandbox
 ├── homelab/              # Talos homelab cluster: talos/ bootstrap/ workloads/ secrets/ ente-image/ health/ ops/ hindsight/ backup/
 ├── vps/                  # Hetzner Talos cluster, same sub-layout
-├── hermes-vm/            # files that live on the Hermes VM: scripts, etc, plugins, profiles, skills
+├── hermes-vm/            # VM infrastructure and agent snapshots
 ├── nut-pi/               # canonical NUT Pi configuration and scripts
 ├── scripts/              # repo-level helpers, the check-* guards, reauth.sh
 ├── legacy-microk8s/      # frozen reference copies of the old microk8s manifests

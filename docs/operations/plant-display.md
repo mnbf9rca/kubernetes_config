@@ -42,7 +42,7 @@ The picture is a 4:3 drawing sized from the screen height, so it fills the 4:3 s
 | TRMNL | 800x480 | An app schedule pushes it. |
 | Kindle Voyage, landscape | 1448x1072 | An app schedule pushes it. |
 
-The automation redraws the tag at 00:00, 06:00, 12:00 and 18:00, and whenever a Threshold helper changes between on and off.
+Read the tag automation’s time and state triggers in Home Assistant. Preserve redraws on Threshold transitions as well as periodic refreshes.
 It downloads this address, which resolves only inside Home Assistant:
 
 ```
@@ -56,8 +56,8 @@ Without `no_normalize` a blank or failed render is stretched to an all-black scr
 
 ### When a plant needs water
 
-Each Threshold helper watches its plant's moisture sensor with a lower limit of 30 and a hysteresis of 2.
-It turns on below 28, turns off above 32, and keeps its state in between, which absorbs the one or two points of hourly sensor noise.
+Read the lower limit and hysteresis for each plant under Settings → Devices & services → Helpers.
+For example, a lower limit of 30 with hysteresis 2 turns on below 28 and off above 32. Holding state between those points absorbs small hourly fluctuations.
 The banner and the drop come from the helper.
 The fill and the percentage show the raw reading.
 The dashed line is drawn at the helper's own lower limit.
@@ -135,7 +135,7 @@ For the Kindle:
 - **The tag's image entity in Home Assistant can lag the tag.** After a draw it held the previous picture for more than six minutes. Trust the tag, not the entity.
 - **All three screens go blank together if the frontend stops rendering the card's image.** The picture reaches the card as a `data:image/svg+xml` image, which the Markdown card's filter admits. If a frontend update changes that, the fallback is the button-card custom card with the same SVG inline. If only the render arrives late, raise `wait` to `3000`.
 - **Without card-mod the picture shrinks.** The TRMNL and the Kindle show a small picture in the top-left corner; the tag is unaffected.
-- **The TRMNL HA app's token must stay a `!secret` reference.** The app signs in to Home Assistant with a long-lived access token. Its `access_token` option holds `!secret trmnl_ha_token`, and the token belongs to a dedicated non-administrator user. A lookup of the app's details through the Home Assistant MCP server (`ha_get_app`) returns the stored option, so a token pasted there in clear is printed into the agent's transcript; that happened in November 2026.
+- **Keep the TRMNL HA app’s long-lived token behind `!secret trmnl_ha_token`.** Use a dedicated non-administrator account. App detail lookups can return stored options and expose a literal token in an agent transcript, as happened in November 2026.
 
 ## Remove it
 

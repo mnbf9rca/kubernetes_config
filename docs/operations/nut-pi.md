@@ -1,7 +1,6 @@
 # NUT UPS Pi
 
-`upsd` is a Raspberry Pi 4 Model B Rev 1.5 with 4 GB RAM at 10.100.0.4, outside both Kubernetes clusters.
-It runs Raspberry Pi OS Lite 64-bit on Debian 12 (bookworm).
+Reach the NUT Pi (`upsd`) at 10.100.0.4 outside both clusters. Check `/etc/os-release` and `/proc/device-tree/model` before rebuilding.
 Debian bookworm receives [LTS support until 2028-06-30](https://www.debian.org/News/2026/20260712); that date does not promise support for Raspberry Pi's separate kernel packages.
 The Pi polls the APC UPS at 10.100.0.6 over SNMP and serves its readings through Network UPS Tools (NUT).
 
@@ -43,10 +42,8 @@ The other listeners are SSH on TCP 22, loopback-only Exim on TCP 25, and Avahi o
 
 No host-level allowlist limits NUT readers: `upsd` binds `0.0.0.0:3493`, and the Pi's IPv4/IPv6 firewall policies accept traffic.
 Apache's CGI directory has `Require all granted`.
-Reachability therefore depends on the network firewall outside this Pi; that firewall was not inspected.
-The observed readers are localhost, pve3 at 10.100.0.107 and Home Assistant at 192.168.17.102.
-This is a client list, not an access-control list.
-The only configured UPS is `apcups`, an APC Smart-UPS RT 1000 XL with two battery packs.
+Check the upstream firewall separately. `ss -tn 'sport = :3493'` shows connected readers only.
+Read the UPS model with `upsc apcups@localhost ups.model`. The `desc` in `ups.conf` is an operator label.
 
 Read charge, load, runtime and status with `upsc`:
 
@@ -68,7 +65,7 @@ All three TCP clients remained connected and telemetry stayed fresh.
 On battery plus low battery, primary `upsmon` sets forced shutdown (FSD), waits up to `HOSTSYNC 15` seconds for logged-in secondary monitors, writes `/etc/killpower`, and halts the Pi with `/sbin/shutdown -h +0`.
 The shutdown hook then runs `upsdrvctl shutdown`; [snmp-ups first attempts `shutdown.return`](https://github.com/networkupstools/nut/blob/v2.8.0/drivers/snmp-ups.c#L332-L367), requesting an output cut after the reported `ups.delay.shutdown` of 60 seconds and restoration when mains power returns.
 The upstream driver warns that networking may already be unavailable at that stage, so the command may not reach the UPS.
-NetAlertX identifies 10.100.0.107 as `pve3`; it and Home Assistant hold reader connections without monitor logins, so the primary does not wait for their shutdown, and pve3's physical power feed was not verified.
+A reader connection alone does not register a shutdown participant. Check monitor logins and physical power feeds separately before relying on an orderly shutdown.
 An output cut removes power from every device supplied by this UPS, potentially including a still-running pve3; the APC card's SNMP write access and actual load-off behavior were not tested.
 
 A normal reboot briefly interrupts the NUT readers at 10.100.0.107 and 192.168.17.102, as well as the local monitor.
@@ -101,8 +98,7 @@ The canonical local apt override consolidates settings that the existing Pi dist
 The password and SNMP community grant access; the heartbeat address is a spam-target identifier.
 Their values belong in 1Password and the installed files, never in Git or a rendered local file.
 These variables are for this machine only; they are not added to the clusters' root `.env.tpl`.
-The intended `Homelab/nut-pi` item did not exist on 2026-10-15 because the service account could not create it.
-The operator has a private JSON handoff for import; vault-equality verification remains pending that import.
+Confirm the vault item exists and matches the installation before rebuilding. A service account unable to create it needs an operator import.
 The `nut-driver-enumerator` generates `/etc/systemd/system/nut-driver@*.service.d/` from `ups.conf`; those drop-ins are not copied into Git.
 
 ## Rebuild

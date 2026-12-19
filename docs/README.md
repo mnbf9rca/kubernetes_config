@@ -16,10 +16,10 @@ Everything cluster-specific or procedural lives here, together with the reasons 
 | [operations/monitoring.md](operations/monitoring.md) | How failures get noticed: the triage table, probe policy and inventory, CronJob deadlines, the backup verification gates, the healthchecks.io checks that remain and how to list them live, the uptime-kuma push monitors and how to list them live, the disclosure rules for both, and what none of it catches |
 | [operations/uptime-kuma.md](operations/uptime-kuma.md) | Monitor standards and departures, UI and live database access, Cloudflare Access and push-path bypass, request logs |
 | [operations/hindsight.md](operations/hindsight.md) | The `hindsight` namespace: the self-hosted memory backend for the Hermes profiles — topology, auth, the extraction LLM and its provider, the canary, upgrade and restore runbooks, the restore drill, key rotation, and the removal path |
-| [operations/estate-updates.md](operations/estate-updates.md) | How the estate gets patched: floating workloads, the pinned-image exception, Renovate scope, status checks and the image workflows, the Talos/Kubernetes version ledger, remote-base bumps and Omni etcd backups; the interactive session is the `/update-estate` skill |
-| [operations/hermes-vm.md](operations/hermes-vm.md) | The Hermes VM itself: lingering, triaging a DOWN `hermes-app-alive`, installing the kept components, `unattended-upgrades` with its automatic reboot, what the daily check does not watch, the trade the in-gateway cron job makes, the docker terminal sandboxes with their managed scope and per-profile mounts, the runbook for creating a profile, and the VM's own facts |
-| [operations/hal-daily-check.md](operations/hal-daily-check.md) | Hal’s 09:00 house check: end-to-end flow, explicit reply actions, morning and assessment mail, card retries, state, diagnostics, trials and targeted code rollback |
-| [operations/safer-web-reader.md](operations/safer-web-reader.md) | The quarantined web-reader profile and its completion broker: the four-tool surface, the envelope contract, the deployed configuration baseline, and its verification record |
+| [operations/estate-updates.md](operations/estate-updates.md) | How the estate gets patched: floating workloads, the pinned-image exception, Renovate scope, status checks and the image workflows, the Talos/Kubernetes version checks, remote-base bumps and Omni etcd backups; the interactive session is the `/update-estate` skill |
+| [operations/hermes-vm.md](operations/hermes-vm.md) | VM administration, managed policy, sandbox boundaries and recovery |
+| [operations/hal-daily-check.md](operations/hal-daily-check.md) | House-check contract, reply authority, triage and recovery |
+| [operations/safer-web-reader.md](operations/safer-web-reader.md) | Quarantine boundary, task contract and verification procedure |
 | [operations/github-mirror.md](operations/github-mirror.md) | GitHub mirrors and JSON exports, B2 key separation, heartbeat verdicts, initialization, restore, cutover and unhide runbooks |
 | [operations/ha-databricks-export.md](operations/ha-databricks-export.md) | One-off sensor-history export to a Databricks raw volume: privacy exclusions, date-range reruns, verification and deletion |
 | [operations/agent-teams.md](operations/agent-teams.md) | **Read before dispatching any agent or subagent.** Agent-team roles, dispatch rules, worktrees, loop limits, escalation, access, design and scope rules, messages to the operator, documentation rules and Herdr commands |
@@ -59,12 +59,12 @@ kubernetes_config/
 │   │   └── scripts/          # nightly pg_dump + the hourly canary; mounted via configMapGenerator
 │   └── backup/               # restic init Job + nightly CronJob (hostPath /var/mnt/ssd/local-path-provisioner)
 ├── vps/                      # Hetzner Talos cluster, same sub-layout (bootstrap/secrets/workloads/backup/ops/talos)
-├── hermes-vm/                # files that live on the hermes VM, not in a cluster
-│   ├── scripts/              # alive/refresh jobs, Hal daily/reply scripts, reviewer sweep and profile docker setup
+├── hermes-vm/                # operator infrastructure and dated profile snapshots
+│   ├── scripts/              # host utilities and agent script snapshots
 │   ├── etc/                  # unattended-upgrades config + the two apt timer drop-ins + the managed-scope hermes config (/etc/hermes/config.yaml)
-│   ├── plugins/              # safer-reader-broker, hal-daily-check, hal-email-verdict and reviewer-tooling-request
-│   ├── profiles/             # Hal persona snapshot; canonical SOUL.md for other profiles
-│   └── skills/               # canonical copies of promoted Hermes skills (untrusted-web-content-analysis)
+│   ├── plugins/              # plugin snapshots for review and recovery
+│   ├── profiles/             # dated copies of profile material
+│   └── skills/               # snapshots of promoted skills
 ├── nut-pi/                   # canonical NUT Pi configuration; secrets resolved from its own .env.tpl
 │   ├── etc/                  # NUT configuration, update/report/reboot policy and the two apt timer drop-ins
 │   └── scripts/              # hc-mail sendmail replacement and its routing test
@@ -78,4 +78,4 @@ kubernetes_config/
 `legacy-microk8s/` contains the original flat-layout microk8s manifests and `no_longer_used/` holds retired manifests.
 Both are **frozen reference only** — do not add new files to either.
 `legacy-microk8s/` exists to be deleted: remove it once the Talos rebuild is fully operational and nothing is still cross-referenced out of it.
-`README.md` at the repo root now describes the current Talos clusters (corrected 2026-08-28; it long described the retired microk8s/rancher setup).
+Use the [ownership rules](operations/agent-teams.md#documentation-rules) before using a profile snapshot.

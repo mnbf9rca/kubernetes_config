@@ -10,16 +10,16 @@ Read [What this does not catch](#what-this-does-not-catch) before you trust a gr
 |---|---|
 | A restic check is red | `failed_step=` in the ping body names the phase, and `prune=` says whether retention ran — [Reading a restic failure body](#reading-a-restic-failure-body) |
 | `mount_ok=no` on homelab restic | The SSD did not mount, so the backup captured nothing — [the gates](#the-backup-verification-gates) |
-| `health-garmin-and-apple-ingest` is DOWN | Check whether the operator synced a watch before suspecting the pipeline. The last heartbeat's `apple_age_h=`/`garmin_age_h=` names which path was ageing — [the push monitors](uptime-kuma.md#push-monitors) |
-| `Withings-ingest` is DOWN | `failure=` names the stage it reached. `failure=token_persist` is the one with a clock on it: the refresh succeeded, the rotated token was lost, and the old one is running down an eight-hour grace, so fix the volume and force a run inside that window or the repair is a browser re-authorization. Every other stage is safe until the next run — [homelab-health.md](homelab-health.md#the-token-rule) |
-| `homelab-update-watch` is DOWN | In a fresh heartbeat, `verdict=` names the cause and `next=` names the command to run; a stale `run_epoch=` means the watcher itself went quiet — [The update watcher](#the-update-watcher) |
+| The combined Apple and Garmin check is DOWN | Check whether the operator synced a watch before suspecting the pipeline. The last heartbeat's `apple_age_h=`/`garmin_age_h=` names which path was ageing — [the push monitors](uptime-kuma.md#push-monitors) |
+| Withings ingest is DOWN | `failure=` names the stage it reached. `failure=token_persist` is the one with a clock on it: the refresh succeeded, the rotated token was lost, and the old one is running down an eight-hour grace, so fix the volume and force a run inside that window or the repair is a browser re-authorization. Every other stage is safe until the next run — [homelab-health.md](homelab-health.md#the-token-rule) |
+| The update watcher is DOWN | In a fresh heartbeat, `verdict=` names the cause and `next=` names the command to run; a stale `run_epoch=` means the watcher itself went quiet — [The update watcher](#the-update-watcher) |
 | `jottacloud-backup` or `jottacloud-archive` is DOWN | Read the corresponding Job and pod log; the image reports failure by silence. Archive has an independent login, staging tree and B2 repository — [Jottacloud recovery](homelab.md#jottacloud-backup-and-restore) |
-| `vps-github-mirror` is DOWN | Read the verdict, default-branch counters and original mirror status — [GitHub mirror monitoring](github-mirror.md#monitoring) |
+| The GitHub mirror is DOWN | Read the verdict, default-branch counters and original mirror status — [GitHub mirror monitoring](github-mirror.md#monitoring) |
 | A sidecar shows `RESTARTS: 0` but its snapshot is missing | Expected; they log rather than exit. Read the sidecar's stderr — [Why the sidecars have no probes](#why-the-sidecars-have-no-probes) |
 | The Grafana Cloud NoData alert on the health datasources fires | The PDC agent, its tunnel or InfluxDB failed, and the alert does not say which. Start at `kubectl -n health logs deploy/pdc-agent`, then the InfluxDB pod — [homelab-health.md](homelab-health.md#grafana-cloud-over-private-datasource-connect) |
 | `hindsight-canary` is DOWN | Read `verdict=`: `retain-failed` is the API, the database or the tenant key; `recall-miss` is the retrieval side. An agent is losing memories right now — [hindsight.md](hindsight.md) |
 | `hermes-app-alive` is DOWN | Check `units-down` for the two user services, `import-failed` for the PM runtime and `webapp-unreachable` for the gateway listener. For silence check lingering, scheduler and Access bypass. See [triage](hermes-vm.md#reading-a-down-hermes-app-alive). |
-| `hal-daily-check` is DOWN or morning mail is missing | Read the morning receipt and local cron stdout before the later card results — [Hal daily-check diagnostics](hal-daily-check.md#diagnostics-and-the-kuma-heartbeat) |
+| Hal’s morning email is missing or the check is DOWN | Check job delivery and the [morning heartbeat](hal-daily-check.md#diagnostics-and-the-kuma-heartbeat) independently of subsequent assessments. |
 | Proxied changedetection watches error while unproxied ones are fine | The residential egress chain, not the internet. One pod down, or the Access service token gone — the failure table and the per-pod recovery are in [vps.md](vps.md#residential-egress-through-the-homelab) |
 | `disk_pct` is climbing on homelab restic | `local-path` has no quota, so this is the node SSD every workload shares — [the gates](#the-backup-verification-gates) |
 | An uptime-kuma monitor is UP but the service is down | Suspect an Access redirect — [uptime-kuma.md](uptime-kuma.md#the-cloudflare-access-trap) |
@@ -115,10 +115,10 @@ Defaults, unless a service's entry below says otherwise:
 | keel (both clusters) | `/healthz` | Liveness 15s × 6 is laxer than readiness 10s × 3 |
 | jottacloud-backup | none | Its old liveness probe could not fail. `activeDeadlineSeconds: 21600` bounds the run |
 | jottacloud-archive | none | Separate success-only push monitor; `activeDeadlineSeconds: 21600` is twice the first full-run duration rounded up to a whole hour |
-| garmin-grafana | none | It serves nothing. The `health-garmin-and-apple-ingest` push monitor is the correct instrument |
-| cloudflare-analytics | none | Scheduled work. `homelab-cloudflare-analytics` plus `activeDeadlineSeconds: 1200` is the instrument |
+| garmin-grafana | none | It serves nothing. The combined ingest push monitor is the correct instrument |
+| cloudflare-analytics | none | Scheduled work. The analytics heartbeat plus `activeDeadlineSeconds: 1200` is the instrument |
 | withings-ingest | none | Scheduled work. `withings-ingest` plus `activeDeadlineSeconds: 600` is the instrument |
-| update-watch | none | Scheduled work. `homelab-update-watch` plus `activeDeadlineSeconds: 300` is the instrument |
+| update-watch | none | Scheduled work. The watcher heartbeat plus `activeDeadlineSeconds: 300` is the instrument |
 | keel-fresh | none | Scheduled work. The `homelab-keel-fresh` kuma push monitor plus `activeDeadlineSeconds: 300` is the instrument |
 | hindsight api | liveness `/health/live`, readiness and startup `/health` (:8888) | Split on purpose, the same way n8n's is. `/health` is database-gated, so a broken postgres drains traffic; `/health/live` is in-process and never touches the database, so a slow or recovering postgres cannot crashloop the single replica. `/health/live` requires image ≥ 0.9.1 |
 | hindsight control-plane | readiness `/` (:9999) | No liveness: a wedged admin UI is an inconvenience, not an outage, and restarting a single-replica pod over it buys risk for nothing |
@@ -285,7 +285,7 @@ The `grafana-db` and `grafana-dump` rows were removed on September 6, 2026 with 
 That size tracks the length of Withings' own tokens, so a provider change that shortened them would fail this row on a perfectly healthy file.
 It is also the one row whose artifact cannot usefully be restored: the refresh token rotates on every run, every 15 minutes, so the gate detects that the PVC stopped being captured rather than promising a recovery.
 
-`influx-backup` writes the two influx dumps at 02:30Z, 30 minutes before this job, so 30h tolerates one missed run (`health-influx-backup` is the monitor for *that*) and fails on two consecutive misses; `hermes-pull` writes its zip at 02:00Z on the same terms, with `homelab-hermes-pull` as its own first-line check.
+The 30-hour threshold allows one missed dump or VM export. Check each job’s own heartbeat first. A second consecutive miss fails the restic gate.
 Nothing else is freshness-checked: a deadline on live application state manufactures reds on any file an app happens not to touch for a day.
 
 Entries are globs because local-path-provisioner names each PVC directory `<pvName>_<namespace>_<pvcName>` with a random UUID.
@@ -301,7 +301,7 @@ The gate compares it with `st_dev` of `/data`: they differ when the SSD is mount
 A `stat` that fails on either path is a failure, not a pass — without the reference, the mount cannot be told from its fallback.
 
 **Tree scale** sets floors, not targets: at least `MIN_PVC_DIRS=8` PVC directories and `MIN_DATA_KIB=1048576` (1 GiB).
-Measured 2026-08-20 at 10 directories, 44,288 files and 4.418 GiB — roughly 4x headroom, so log rotation or emby cache eviction cannot trip it, while an empty or single-PVC tree cannot clear it.
+Allow headroom for log rotation and cache eviction while rejecting empty or single-PVC trees.
 
 A forensic pass then prints one line per PVC directory, so the night a PVC empties the diff is in the log.
 `du`'s exit status is the one deliberate exception to the "could not look" rule.
@@ -318,31 +318,27 @@ The four single-DB services still take the newest match, because their glob is o
 ## healthchecks.io checks
 
 **The checks in the table below are the whole of this repo's healthchecks.io reporting policy, and routine jobs otherwise push to uptime-kuma.**
-The account is capped at 20 checks and six of them are pinged from outside this repo, so a check on healthchecks.io has to earn its slot.
+Reserve healthchecks.io capacity for checks that need it. Other systems share the account.
 The two restic checks keep their multi-line triage bodies; `vps-uptime-kuma-alive` watches kuma from outside it; `estate-update` records operator sessions.
 Every other job in this estate drives a **push monitor** — query the [live monitor table](uptime-kuma.md#monitor-list) for the inventory.
-Migrated August 26, 2026.
 List the live account with the read-only API key rather than trusting a count written anywhere: the command is in [Checks in the account that this repo does not ping](#checks-in-the-account-that-this-repo-does-not-ping).
 
-| Check | 1Password reference | Period / grace | Pinged by |
-|---|---|---|---|
-| `homelab-restic` | `op://Homelab/b2-restic/healthcheck-uuid` | 1d / 2h | restic CronJob, `/start` and exit code |
-| `vps-restic` | `op://VPS/b2-restic/healthcheck-uuid` | 1d / 2h | restic CronJob, `/start` and exit code |
-| `vps-uptime-kuma-alive` | `op://VPS/uptime-kuma/healthcheck-uuid` | 5m / 15m | An uptime-kuma monitor — [uptime-kuma.md](uptime-kuma.md#the-self-monitor-layer-4) |
-| `estate-update` | `op://Homelab/estate-update/healthcheck-uuid` | 45d / 7d | Pinged by hand at the end of each update session. No job pings it |
-
-Delete the orphaned `hermes-update` monitor by hand in healthchecks.io when ready.
-This documentation change leaves the actual monitor untouched.
+| Check | 1Password reference | Pinged by |
+|---|---|---|
+| `homelab-restic` | `op://Homelab/b2-restic/healthcheck-uuid` | restic CronJob, `/start` and exit code |
+| `vps-restic` | `op://VPS/b2-restic/healthcheck-uuid` | restic CronJob, `/start` and exit code |
+| `vps-uptime-kuma-alive` | `op://VPS/uptime-kuma/healthcheck-uuid` | An uptime-kuma monitor — [uptime-kuma.md](uptime-kuma.md#the-self-monitor-layer-4) |
+| `estate-update` | `op://Homelab/estate-update/healthcheck-uuid` | Pinged by hand at the end of each update session. No job pings it |
 
 **Two of the jobs this repo pings send `/start` and an exit code** — the two restic CronJobs, and since the migration they are the only ones that do.
 Nothing replaced that pattern for everyone else, because the kuma push API has nothing to replace it with: a push is a heartbeat carrying a status, so there is no start signal to send.
-For a push monitor the hang bound is the CronJob's own `activeDeadlineSeconds` and the silence bound is the monitor's heartbeat interval plus its retry.
+The CronJob deadline bounds hangs. For silence, use the [Kuma timing calculation](uptime-kuma.md#push-monitors).
 A run that starts and wedges is killed by the deadline and then shows up as a missing heartbeat — the same alarm, one step later.
 
 What did **not** change is the shape of the job around the signal, and it is still load-bearing.
 `influx-backup` and `hermes-pull` need `set -eu -o pipefail` and their reporting call in an EXIT trap.
 Under `set -e` alone, `xargs` swallows the prune step's `ls` failure and the job reports success anyway.
-With the call on the last line instead of in a trap, a failing prune, a missing ConfigMap key or a dead influxdb pod produces *exactly nothing* until the silence bound expires about 30 hours later.
+With the call on the last line, a failed prune, missing ConfigMap key or dead InfluxDB pod leaves only the silence alarm.
 The accepted cost — a transient failure now alerts instead of self-healing into silence — is the better trade.
 Both hindsight scripts follow the same EXIT-trap shape, for the same reason.
 `cloudflare-analytics` reaches the same place by a different route: it is Python, with no trap at all, and gets its guarantee from a module-level `try`/`except` that catches `SystemExit`, `QueryFailed` and every other exception, sets a verdict for each, and pushes on the way out.
@@ -355,10 +351,10 @@ An uptime-kuma **HTTP** monitor could not have done this: kuma runs on the VPS, 
 A **push** monitor reverses the direction — the canary pod calls out to `uptime.cynexia.com` — which is why the reporting side moved to kuma on August 26, 2026 while the probing side could not.
 **Rotating the tenant key is not finished until the VM-side smoke test in [hindsight.md](hindsight.md) has been re-run** — the canary proves the server accepts writes, not that Hermes still sends them.
 
-**The two ingest signals are now one monitor, `health-garmin-and-apple-ingest`, and it stays success-only.**
+**Apple and Garmin share one success-only heartbeat.**
 One `ingest-freshness` CronJob checks both buckets in one process, so two monitors would be one signal counted twice.
 It pushes `up` only when both buckets are fresh and pushes **nothing** on every other path — a stale bucket, a failed query, a dead InfluxDB.
-A `down` push on a stale bucket would flip the monitor at the first 6-hourly run that found nothing, trading a 36-hour tolerance for a 6-hour one, on a signal that depends on the operator syncing a watch.
+A `down` push on the first stale run would defeat the tolerance for delayed watch syncs.
 The absent heartbeat is the alarm, and `ingest-freshness` still always exits 0: a stale source must not also show up as a failed Job.
 
 **What the merge costs is per-path resolution at the moment of the alarm.**
@@ -374,25 +370,23 @@ The request contract and what to re-check after an image bump are in [uptime-kum
 | Monitor | Source | Reason for a separate signal |
 |---|---|---|
 | `jottacloud-backup` | Synced, every six hours | Existing source and repository; an Archive success must not hide a Synced failure |
-| `jottacloud-archive` | Archive, every six hours with a three-hour offset | Independent login and repository; success-only, DOWN by silence after the 21600-second interval and one 7200-second retry |
+| `jottacloud-archive` | Archive, every six hours with a three-hour offset | Independent login and repository; success-only, DOWN by silence if the success heartbeat stops |
 
-Archive's monitor was activated immediately before its manual bootstrap Job on 2026-11-03.
-The real success reached Kuma at 19:32:55Z; the first full run and B2 restore drill passed before schedule activation.
-For a future full bootstrap, keep the CronJob suspended until those checks pass; a run exceeding eight hours can cause an initial silence alert.
+For a full bootstrap, activate the monitor just before starting the manual Job. Keep the CronJob suspended through the first backup and B2 restore drill. A long bootstrap can exceed the silence window.
 
 **`hermes-pull`** backs up the off-cluster hermes VM: it SSHes in with a forced-command key, runs `hermes backup`, and pulls the zip onto the `hermes-dumps` PVC ([homelab.md](homelab.md#hermes-vm-backup-and-restore)).
 Its heartbeat reports a verdict, the pulled zip's size in KiB and a fixed `sha256_match=yes|no` — never the checksum values themselves, which are command output — and the pod log's `detail:` line carries the local-copy and prune counts as well.
 The zip is verified four ways before publishing: a CRC test of every member on the VM, then a size floor, zip magic, and a remote-versus-local SHA-256 in the cluster.
-A DOWN `homelab-hermes-pull` means no new zip landed that night; the restic gate's `hermes-zip` entries then turn `homelab-restic` red if the newest zip on the PVC goes stale past 30 hours or vanishes.
+If the VM export alarm fires, check whether a zip landed. The restic gate fails when the newest zip disappears or exceeds 30 hours.
 A VM rebuild turns the monitor DOWN by design: the pinned host key in the `hermes-known-hosts` ConfigMap no longer matches, and the fix is `ssh-keyscan` from a trusted network into that ConfigMap, never `StrictHostKeyChecking=no`.
 
-`homelab-cloudflare-analytics` goes DOWN for one failure mode that is not a malfunction: **an unrecoverable gap**.
-Cloudflare keeps a bounded window (31 days of edge requests and 184 days of page-load beacons when measured on 2026-10-21; the job reads the live figure each run), so if the job has been down longer the missing hours no longer exist anywhere.
+The analytics job also reports an **unrecoverable gap** as failure.
+Once a watermark falls behind the provider’s retention window the lost hours cannot be queried. The job reads that window on every run.
 It logs the range, writes an `ingest_gap` marker into InfluxDB so the hole reads as a hole rather than a quiet week, ingests what survives, and exits non-zero — once, since the next run's watermark is current again.
 The heartbeat carries `verdict=gap` with `gap_hours=`, `gap_start=` and `gap_end=`.
 Read a DOWN monitor here as "find out which hours were lost" ([homelab-health.md](homelab-health.md#gaps-are-permanent-so-they-are-loud)).
 
-**`homelab-update-watch`** is the only signal here that watches the *repository* rather than the cluster.
+**The update watcher** monitors the repository directly.
 It is covered in full below: [The update watcher](#the-update-watcher).
 
 Adding either kind of signal takes [four edits](apply-workflow.md#adding-a-secret-is-four-edits-not-three) — the `op://` line, both Makefile lists and the manifest placeholder.
@@ -401,7 +395,7 @@ Two things that scan does not do: it does not run in `diff-*`, so a clean diff i
 Only a forced run settles that — and for a push monitor the run itself settles it, because kuma answers an unknown token with a 404 that `curl -f` and busybox `wget` both treat as a failure, so a silent runner is proof the heartbeat landed.
 The read-only healthchecks.io API key is `op://Homelab/healthchecks.io/read-only-api-key`; if that path 404s, the item is still spelled `healtchecks.io`.
 
-**The account-level nag is set to Daily.** healthchecks.io notifies on status *flips*, so a check that is already down raises nothing further; the supported fix is the account-wide report (Profile → reports, Hourly or Daily).
+**Enable daily reports under Profile → Reports.** Healthchecks.io notifies on transitions. A check that stays down needs a reminder.
 **Decision, taken August 26, 2026: Daily**, recorded on the operator's confirmation, since the Management API does not expose the report frequency and nothing here can check it.
 The supported checks are the two restic checks, `vps-uptime-kuma-alive` and `estate-update`.
 None has a normally-red steady state, so a daily reminder is signal.
@@ -416,7 +410,7 @@ The caller requirement is recorded in [uptime-kuma.md](uptime-kuma.md#the-push-p
 
 ### The update watcher
 
-`update-watch` (namespace `ops`, 06:45Z daily) makes one unauthenticated GitHub call — `GET /repos/mnbf9rca/kubernetes_config/issues?state=open&per_page=100` — and drives the `homelab-update-watch` uptime-kuma push monitor.
+`update-watch` (namespace `ops`, 06:45Z daily) makes one unauthenticated GitHub call — `GET /repos/mnbf9rca/kubernetes_config/issues?state=open&per_page=100` — and drives a Kuma push monitor.
 It detects dependency lookup failures reported on Renovate's Dependency Dashboard and reports a missing dashboard.
 PR counts, PR ages, dashboard age and other bot issues do not affect the signal.
 
@@ -461,8 +455,7 @@ A start signal would have bought only a duration graph for a job already bounded
 A rate limit, HTTP error, timeout, paginated response, invalid JSON, non-array JSON or unreadable dashboard body is indeterminate.
 A missing or invalid timestamp does not affect the verdict because the watcher no longer reads ages.
 Pushing `up` would report a successful read that did not happen and pushing `down` would turn every transient GitHub 503 into an alert, so the run sends nothing and logs `indeterminate verdict <v>: pushing nothing`.
-If the outage persists no `up` push arrives either and the monitor goes DOWN on its own once its interval plus retry expires.
-Verified live on August 26, 2026 by pointing a one-off Job at a repository that does not exist: `verdict=repo-unreachable`, nothing pushed, monitor unchanged.
+A persistent outage alerts by silence after the configured retry allowance.
 
 **One alert, then silence.**
 Notifications come from status *flips*, so repeated `down` pushes send no further notification until a successful run restores UP.
@@ -497,25 +490,17 @@ A missing or non-string dashboard body produces `api-error` and pushes nothing.
 The tests protect that ordering and whole-token truncation.
 No PR counts, age fields or thresholds are emitted.
 
-**`estate-update` is the session's own dead-man's-switch**, at roughly 45 days with a 7-day grace, pinged by hand at the end of each session.
+**The estate update check** records operator sessions. Read its period and grace in healthchecks.io.
 Only an operator pings this check; repository activity cannot reset it.
 Ping it with:
 
     curl -fsS -m 15 -o /dev/null --data-binary 'summary=estate-update session complete' \
       "https://hc-ping.com/$(op read 'op://Homelab/estate-update/healthcheck-uuid')"
 
-The check and its UUID both exist, created by hand on August 26, 2026 — neither could be scripted: the only healthchecks.io API key in the vault is read-only, and creating a check needs a read-write one.
+Create checks in the UI. The vault API key is read-only.
 The UUID is typed `[text]` in 1Password, not concealed, because a ping UUID grants no access and only lets a stranger mask a failure; that is why it stays out of this public repository but is legible in the vault.
 
-**How the account got to 20 and back down to 10.**
-`estate-update` took the twentieth and last slot on August 26, 2026, and the arithmetic is worth writing down because it did not add up on first inspection: this repository drove 12 checks and the operator holds 6 more outside it, which is 18.
-The missing one was an orphaned `homelab-keel-fresh` healthchecks.io check — created against the original spec, which gave that job a healthchecks.io check before the check-budget ruling moved `keel-fresh` to an uptime-kuma push monitor instead.
-Nothing here could ever have pinged it: the CronJob is handed a kuma push URL and its runner contains no `hc-ping` reference at all, so it sat `new` forever, costing a slot and alarming on nothing. 12 plus 6 plus that orphan is 19, and `estate-update` made 20.
-
-The orphan has been deleted, and no `vps-keel-fresh` healthchecks.io check was ever created — the VPS copy of that job drives a kuma push monitor of the same name, which costs no slot here.
-Later the same day nine more routine heartbeats moved to push monitors, leaving this repository with **four** checks.
-The nine retired checks are **not deleted yet**: they are left in place and un-pinged so that a red check at healthchecks.io beside a green monitor in kuma is the migration visibly working, and the operator deletes each one after seeing that pair.
-The August 26 census projected 10 checks after those nine deletions; it is not a current account count.
+The old Keel design left an orphaned check consuming a slot. Reconcile both systems after a migration. Before the operator retires a check, verify the old signal has stopped and the replacement is healthy.
 New scheduled work takes a push monitor, per the policy in [Layers 3 and 4](#layers-3-and-4-uptime-kuma) — that is what keeps this from happening again.
 
 ### Ping bodies and heartbeat messages
@@ -576,8 +561,7 @@ A taint clears only through an explicit `# check-ping-bodies: untaint <NAME> <re
 In Python it works from the other end, refusing any name a sink argument references unless that name is on `PY_VALUE_ALLOWLIST` in `scripts/check-ping-bodies.py`.
 Adding a name there is a deliberate review act: it asserts the value is an int, a timestamp or a fixed literal, and the reason belongs in the comment beside it.
 Its `OK:` line reports a file count and a **sink-call count**, and the right way to read that count is per file.
-The aggregate moves on its own: it was 153 across the homelab tree before the 2026-08-26 migration and 124 immediately after, because multi-line bodies collapsed into short messages, and it has since risen to 129 as fixes added sink calls back.
-Do not treat any of those as a target — re-run the guard for today's figure.
+Run the guard for the aggregate. The count changes with the shape of a message.
 What must never happen is a *file* losing its last sink call, or dropping out of the scan — that is "I could not look" reported as "I looked and everything is fine", and `REQUIRED_TARGETS` in the guard exists to catch the second half of it.
 
 Healthchecks.io bodies die with their ping-log entry, `Check.prune()` removing the objects then the ping rows — 100 entries per check on Hobbyist, 1000 on Business.
@@ -610,22 +594,14 @@ Recurring rc=3 on such files can be silenced with `--exclude='*.sqlite-journal'`
 
 ### Checks in the account that this repo does not ping
 
-The Management API returned 19 checks when it was last counted, on 2026-08-26.
-Four of those are in the table above.
-Nine are the retired checks this repo no longer pings, which stay until the operator deletes them by hand and are named in the migration paragraph above, and six belong to the operator — `adsb.cynexia.net`, `pve3.cynexia.net`, `fs.cynexia.net`, `tailscale unattended upgrades`, `Home Assistant`, `upsd.cynexia.net` — pinged from Proxmox hosts, Home Assistant and host cron, and deliberately outside this repo.
-That census projected 10 checks after the nine deletions; no current account count is asserted here.
-Re-count with the command below rather than trusting the arithmetic here; the point of this section is that "not in the table" can still be told from "does not exist".
+Use the read-only key to reconcile the live account with the repository’s senders. Confirm ownership before retiring an unfamiliar check. Other hosts and services use this account.
 
 ```bash
 curl -sS -H "X-Api-Key: $(op read 'op://Homelab/healthchecks.io/read-only-api-key')" \
-  https://healthchecks.io/api/v3/checks/ | grep -o '"name": *"[^"]*"'
+  https://healthchecks.io/api/v3/checks/ | jq '.checks[] | {name, timeout, grace, schedule}'
 ```
 
-`upsd.cynexia.net` receives unattended-upgrades report mail through `hc-mail` on the [NUT UPS Pi](nut-pi.md).
-The 2026-10-14 report-mail test changed `n_pings` from zero to one and the check to `up`.
-
-A seventh non-repo check existed until 2026-08-26: the orphaned `homelab-keel-fresh` described in the migration paragraph above.
-It is worth remembering as a shape.
+The [NUT UPS Pi](nut-pi.md) sends unattended-upgrade reports through `hc-mail`.
 **A superseded design can leave a check behind that no repository grep will find**, which is what this census is for: reconcile the account against the table above whenever a job changes which instrument it drives.
 
 ## Layers 3 and 4: uptime-kuma
@@ -636,25 +612,14 @@ One consequence bites from this side: a monitor that follows redirects reports U
 
 Layer 3 is no longer only outbound HTTP checks.
 It also holds **push monitors**, driven by jobs that send a heartbeat rather than answering a request — the dead-man's-switch shape that used to mean a healthchecks.io check.
-Ten were created on August 26, 2026: `homelab-keel-fresh` and `vps-keel-fresh`, and the eight that took over the routine heartbeats — `health-influx-backup`, `health-garmin-and-apple-ingest`, `homelab-cloudflare-analytics`, `homelab-hermes-pull`, `hindsight-pg-dump`, `hindsight-canary`, `homelab-update-watch` and `jottacloud-backup`.
-**`hermes-app-alive`** runs **outside** both clusters: a `no_agent` cron job inside the hermes agent on the off-cluster VM at 05:45 UTC, `up` on exit 0 and `down` otherwise ([hermes-vm.md](hermes-vm.md#reading-a-down-hermes-app-alive)).
-**`hal-daily-check`** runs on that VM at 09:00 Europe/London through profile-owned no-agent job `e6a2fb6484b8`.
-It follows morning-mail acceptance and saved receipts, including an email that says the check could not finish.
-Later assessment mail does not gate it; look-over notes are folded into the next morning email.
-Its zero-retry failure and silence timing follow the [Hal heartbeat contract](hal-daily-check.md#diagnostics-and-the-kuma-heartbeat).
-The message is a fixed `verdict=` value: `accepted` or `already-accepted` is up; state, send, credential, timeout or internal failures are down when a push token is available.
-The exact [verdict enum and missing-mail procedure](hal-daily-check.md#diagnostics-and-the-kuma-heartbeat) belong to the Hal runbook.
-Preview, trial and a lock-losing production run push nothing; a credential failure before token resolution also leaves silence.
-The operator created this monitor on October 18, 2026; its current retry settings are in the [live monitor table](uptime-kuma.md#monitor-list).
-That widens the `/api/push/*` Access bypass's blast radius past "the clusters".
-**`Withings-ingest`** was added on September 2, 2026 for the `withings-ingest` CronJob in `health`.
-The `vps-github-mirror` push monitor covers the nightly `github-mirror` CronJob in `backup`.
+The Access bypass also serves the off-cluster VM. Check [Hermes liveness](hermes-vm.md#reading-a-down-hermes-app-alive) separately from [Hal’s morning delivery](hal-daily-check.md#diagnostics-and-the-kuma-heartbeat). Later assessments do not gate the morning heartbeat.
+
+The nightly GitHub mirror has a separate signal.
 Its timing, message tokens, six verdicts and final-step precedence are documented in [github-mirror.md](github-mirror.md#monitoring).
-Because the healthchecks.io account is capped at 20 checks, new scheduled work takes a push monitor instead.
+Use a push monitor for new scheduled work to conserve external check slots.
 Use the [live monitor query](uptime-kuma.md#monitor-list) for the roster and the [push-path runbook](uptime-kuma.md#the-push-path-is-bypassed-at-the-edge) for Access bypass details.
 
-**The monitors deliberately kept the retired checks' names**, so the estate reads as one inventory across the change: `health-influx-backup` names the same job it always did, in a different place.
-The one exception is the merge — `health-apple-ingest` and `health-garmin-ingest` became the single `health-garmin-and-apple-ingest`, because one CronJob checked both in one process.
+Apple and Garmin share a heartbeat because one job checks both.
 
 What that costs: a push carries one short `msg` line rather than a multi-line body, and there is no `/start`.
 The verdict and one or two counters travel with the alert; the full diagnostic stays in the pod log until `ttlSecondsAfterFinished` reaps it, so read the pod log first and the kuma heartbeat history second.
@@ -691,17 +656,16 @@ The same reasoning now covers every push monitor rather than two, and it is the 
 There is no `tracked-unreachable`: with one endpoint there is no second request that could fail on its own, so `metrics-unreachable` covers it.
 
 **There is no `/start` here, and the reason is the API rather than a judgement** — as for every push monitor in the estate.
-The hang bound is `activeDeadlineSeconds: 300` on the CronJob and the silence bound is the monitor's interval plus its one retry.
+The CronJob’s `activeDeadlineSeconds: 300` bounds hangs. Calculate silence separately from [the live interval and retries](uptime-kuma.md#push-monitors).
 Every branch in *this* script is determinate — its only peer is a ClusterIP, so an unanswered request *is* the failure it exists to catch — which is why it can push `down` on failure rather than going quiet and waiting for the interval.
 `ingest-freshness` and `update-watch` are the two that cannot say that of every branch, and they stay silent on the branches they cannot.
 
 **The message is short, deliberately.** kuma stores one line per heartbeat, so the alert carries `verdict=`, `polls_delta=` and `images=n/floor` and nothing else.
 The rest — the metric names, the stored state, the resolved endpoint — is in the pod log.
 
-**The image floors are exact counts: `IMAGE_FLOOR=25` on homelab and `IMAGE_FLOOR=12` on VPS.**
+**Set each `IMAGE_FLOOR` in the cluster’s `keel-fresh` manifest to the exact expected count.**
 They count distinct floating image references in keel-annotated workloads. A native sidecar or other `initContainers` image needs `keel.sh/initContainers: "true"` on its Deployment; otherwise Keel neither updates nor counts it. Netdisco uses this annotation for PostgreSQL 18.
 A shared image counts once even when several workloads use it.
-The prior homelab count of 20 matched the live Keel gauge after the printer services were applied on 2026-10-08; Homepage and NetAlertX each add one distinct image; Netdisco adds three.
 Recompute both floors when the keel-managed image set changes.
 Compare each floor with its cluster's live `poll_trigger_tracked_images` after apply.
 
@@ -728,8 +692,8 @@ Probes fix hung request paths, not silently stopped background work — often th
 | **VPS etcd member count** | Nothing checks it. After the August 28, 2026 expansion the cluster runs three control planes, and a node that dies and stays dead silently returns it to the fault tolerance it had before — two members, then one. Every workload keeps serving and no check flips. Noticed only by a human running `talosctl -n ubuntu-16gb-fsn1-2 etcd members` |
 | **cloudflared node spread** | The Deployment reports `2/2` whether the two replicas sit on two nodes or on one. Required anti-affinity prevents the scheduler from co-locating them, so the realistic path is a node staying down long enough that only one replica is effectively serving — which reads as fully healthy from outside. Nothing asserts the spread |
 | **a stalled cloudflared rollout** | keel runs `policy: force` on `cloudflare/cloudflared:latest` here. With `maxUnavailable: 0` and required anti-affinity, a keel-triggered rollout while any node is unavailable has nowhere to place the surge pod and stalls with a `Pending` pod past `progressDeadlineSeconds`. The old pods keep serving, so nothing is externally visible and the tunnel silently stops taking updates |
-| **Hermes gateway Webapp** | At 05:45 UTC the default gateway runs `hermes-app-alive`. It checks both user units, imports `run_agent` in the selected runtime and requires HTTP 200 from loopback port 9120 at `/api/health`. A missing beat alarms after about 30 hours. Chat, external reachability, profile mail, memory and worker isolation can fail independently. Exercise those during [maintenance](hermes-vm.md#application-updates). |
-| **the hermes VM's terminal sandboxes** | All six profiles select Docker after the managed-policy mirror; the reader has no terminal tool, and the reviewer selects its derived image. The weekly `hermes-sandbox-refresh` cron job pulls the tag and replaces idle stale containers, but **nothing watches the job itself** — it pushes to no monitor, by design. Its failure mode is silence: the containers just keep running whatever image they were created from. There is no update-session check of the job's run record. Accepted: a stale sandbox userland is neither lockout nor data loss — the containment boundary is the host kernel, which `unattended-upgrades` patches nightly — [hermes-vm.md](hermes-vm.md#the-docker-terminal-sandboxes) |
+| **Hermes gateway Webapp** | A healthy unit, runtime import and loopback `/api/health` response do not prove external reachability, chat, mail, memory or isolation. Exercise these during [maintenance](hermes-vm.md#application-updates). |
+| **Hermes terminal sandboxes** | The [refresh job](hermes-vm.md#the-docker-terminal-sandboxes) deliberately has no heartbeat. Check its last run and image before relying on a userland update. The host kernel provides containment and receives nightly security updates. |
 | **the hermes VM's OS updates** | `unattended-upgrades` runs on a schedule and nothing watches it directly. There is no update-session freshness check of `/var/lib/apt/periodic/unattended-upgrades-stamp`: `unattended-upgrade` writes it on a run that found nothing to do just as readily as on one that installed everything, so it proves the timer fired and not that anything was patched. Accepted: the 04:45 reboot window and the daily `hermes-app-alive` check bound the damage, the latter by proving the VM came back — [hermes-vm.md](hermes-vm.md#unattended-upgrades) |
 | **hindsight extraction** | Retain hands the content to an external LLM for extraction. A provider outage or a revoked key fails the retain task — the server retries three times and then logs, and nothing else notices. Recall is unaffected, because the full image runs embeddings and reranking locally, so a dead LLM account degrades to read-only memory rather than no memory. The canary proves the retain *pipeline* accepts writes; it does not judge whether what was extracted is any good |
 | **hindsight memory content** | Poisoning cannot be prevented — writing memories is the product. What limits it is that only Hermes holds the tenant key and only the operator holds the control-plane access key; what recovers from it is seven days of nightly dumps plus the control plane's per-memory delete |
@@ -769,7 +733,7 @@ Remote-base bundles keep their separate update paths, and images embedded inside
 
 ### Named accepted residual: the ingest signal leaks a presence timeline
 
-`apple_age_h=` and `garmin_age_h=` are written on every successful `health-garmin-and-apple-ingest` heartbeat, up to four times a day, and over the retained window they constitute a sync-and-absence timeline for an identified individual: when the operator last wore and synced a watch, and by inference when they were away, asleep or not wearing a device.
+`apple_age_h=` and `garmin_age_h=` are written on every successful combined ingest heartbeat, up to four times a day, and over the retained window they constitute a sync-and-absence timeline for an identified individual: when the operator last wore and synced a watch, and by inference when they were away, asleep or not wearing a device.
 They are written anyway — the ages *are* the finding this signal exists to deliver, and after the merge they are also the only thing that says which of the two paths went stale.
 
 **The move to a push monitor changed the premise of this residual, and it is worth restating rather than renaming.**
@@ -777,18 +741,13 @@ The old justification was that the data subject is the operator, on their own ac
 That processor is gone from this path: uptime-kuma runs on the operator's own VPS, in a database only they hold, backed up by their own restic job into their own B2 bucket.
 So the storage half of the concern is now the same as any other self-hosted log line, and the "which processor" question no longer arises.
 
-Two things did not improve, and one got slightly narrower.
+Review both the resolution of the data and who receives it.
 
 - **Resolution.**
   The old bodies carried `last_point=`, a full RFC3339 timestamp, on both the fresh and the stale paths.
   The heartbeat carries whole hours, on the fresh path only.
   That is a coarser timeline, not no timeline.
-- **The recipient list is still not known, and it is still the open item.**
-  A message travels to whatever notification transports the monitor has configured, and nobody has enumerated them — the same gap as before, moved from healthchecks.io's Integrations page to kuma's Notifications page.
-  It is now *readable*, which it was not: the healthchecks.io key in the vault is read-only, `GET /api/v3/channels/` returns 401 with it, and a check fetched with it omits its `channels` field, whereas kuma's notification list is visible in a UI the operator can already log into.
-  **To close this, open kuma → Settings → Notifications, record the channels here, and decide whether the two ages may travel to each.**
-- **What narrowed:** the stale path now sends nothing at all, where the old `/log` ping still posted a body carrying both fields.
-  So the ages reach a transport only on a run that found both buckets fresh, and the cheap mitigation the old text proposed — withholding them from the stale body — has been applied by construction rather than by choice.
+- Check [Kuma bindings](uptime-kuma.md#monitor-list) and the recipients under Settings → Notifications before adding a channel. Confirm each recipient may receive both ages. A silence alert can repeat the last successful message even when the stale run sends nothing.
 
 ## Explicitly rejected
 
@@ -796,7 +755,7 @@ These are settled.
 Do not relitigate them without new evidence.
 
 - **Any probe on `garmin-grafana`.**
-  The `health-garmin-and-apple-ingest` freshness monitor covers it.
+  The combined ingest freshness monitor covers it.
 - **Token-mtime freshness probe for garmin.**
   The token file is written only on the interactive login path, so its mtime changes about once a year: the probe detects nothing and false-positives on any sane threshold.
 - **Staleness-based liveness for garmin.**
@@ -815,7 +774,7 @@ Do not relitigate them without new evidence.
 - **A NetworkPolicy in front of the MCP server.**
   Inert on flannel — see [homelab-health.md](homelab-health.md#mcp-behind-cloudflare-access).
 - **Giving the ingest signal a failure state.**
-  Refused as `/fail` at healthchecks.io and refused again as a `down` push in kuma, for the same reason both times: it trades a 36-hour tolerance for a 6-hour one on a signal that depends on a human syncing a watch.
+  The first stale run may mean the operator has not synced a watch. Allow the configured silence window.
 
 ## Rolling out a probe change
 

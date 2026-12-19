@@ -60,11 +60,18 @@ gh pr view <n> --repo mnbf9rca/kubernetes_config --json statusCheckRollup
 A `PENDING` or failing check means the pull request is not this session's work: leave it open and say so at the close.
 Deploy-then-merge does not override this — a pull request can be applied and healthy and still be too young to merge.
 
-Each of the three image workflows under [Update ownership](#update-ownership) reports its own checks.
+Read required contexts directly from GitHub before diagnosing a blocked merge.
+
+```sh
+gh api repos/mnbf9rca/kubernetes_config/rules/branches/master --jq '.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context'
+```
+
+Compare that list with the PR rollup and the jobs under `.github/workflows/`.
+A PR opened before a new requirement may need a rebase to report the check.
+The ruleset covers the branch. Each workflow decides whether the PR changed its inputs.
 
 `.github/workflows/influxdb-mcp-image.yml`: on a pull request it builds the InfluxDB MCP image from `homelab/health/mcp/`, asserts the added tool is registered, and pushes and signs it as `sha-<head sha>`; the merge then verifies that signature and promotes the same digest to `stable`.
-So a pull request touching those inputs carries three checks — `changes`, `lint` and `build` — and they are the whole of that change's review.
-Renovate's own build-inputs pull requests **automerge** once those three and the stability wait have passed, so nobody normally sees one; what a failed automerge leaves behind is an open Renovate pull request with a red check, and that is the thing to read.
+Renovate can merge the MCP input group after the checks and stability wait. Inspect the rollup when an update remains open.
 
 `.github/workflows/ente-export-image.yml` reports `ente-changes` and `ente-build` on every PR and tests the Ente CLI and Kopia runner when inputs change.
 Renovate automerges the Ente CLI and other Ente image inputs after green checks and the routine three-day wait.
@@ -74,7 +81,7 @@ On merge, `ente-promote` promotes the signed digest as described under [Update o
 Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once `sandbox-changes`, `sandbox-build`, the other reported checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`.
 Delivery and rollback: [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
 
-Other PRs still report the changes/lint checks; image builds skip when their inputs are unchanged.
+Unrelated inputs may produce a successful no-op or a skipped job.
 Read every reported check before merge.
 
 The repository accepts squash merges only, so the merge command is `gh pr merge <n> --squash --delete-branch`.
@@ -144,19 +151,10 @@ Cloudflare Access is the primary boundary; advisory response remains immediate.
 Components covered include Talos, Kubernetes, cert-manager, Traefik, cloudflared, Keel, InfluxDB, the Grafana PDC agent, PostgreSQL and restic.
 The scope also includes every image under `homelab/health/`, `homelab/hindsight/`, `homelab/ops/` and `*/backup/`.
 
-## The version ledger
+## Versions and control-plane membership
 
-Update this ledger at the end of every session.
-Update the confirmed date even when neither version changes.
-A stale date indicates a skipped session.
-The control-plane count determines whether an upgrade causes an outage or rolls across nodes.
-
-| Cluster | Talos | Kubernetes | Control-plane nodes | Confirmed |
-|---|---|---|---|---|
-| homelab | 1.14.7 | 1.37.3 | 1 (`talos-5yn-s9u`) | December 8, 2026 |
-| vps | 1.14.7 | 1.37.3 | 3 (`ubuntu-16gb-fsn1-2`, `ubuntu-4gb-fsn1-2`, `ubuntu-4gb-nbg1-1`) | December 8, 2026 |
-
-Read the live versions and control-plane counts:
+Compare Omni’s target versions with the booted nodes before and after an upgrade.
+Count control-plane members to decide whether the operation requires an outage.
 
 ```bash
 omnictl get clusters -o json | jq '{id:.metadata.id, talos:.spec.talosversion, k8s:.spec.kubernetesversion}'
@@ -168,8 +166,6 @@ kubectl --context cynexia-vps get nodes -l node-role.kubernetes.io/control-plane
 
 A difference between Omni's recorded version and the booted version indicates an unfinished upgrade.
 Resolve that difference before starting another upgrade.
-Read the ledger before planning an upgrade.
-Confirm the control-plane count from the live cluster.
 
 - A single-node control plane loses the API server, etcd and every workload during its reboot.
   Tell the operator before starting this outage.
@@ -225,10 +221,7 @@ A repository copy would compete with resources Omni rewrites.
 Patches without that label need an ownership decision.
 The subnet patch `200-homelab` existed only in Omni until it was codified on August 28, 2026.
 
-Reconciliation also found obsolete patch `500-7a4333c7-df30-4205-a022-fd93154da992`.
-It retained the pre-SSD kubelet self-bind on `/var/mnt/local-path-provisioner` after its successor was removed at `ea0a75c`.
-It was inert because nothing mounted at that path.
-The operator deleted it on August 28, 2026 with `omnictl delete configpatch <id>`.
+A pre-SSD kubelet self-bind once survived removal of its successor. Check for obsolete patches even when the old mount is idle.
 Patch deletion can restart the kubelet.
 Schedule such deletions in a maintenance window.
 Run `omnictl get configpatches` at the start of each session.
@@ -257,36 +250,13 @@ The UI exposes **Bootstrap Manifests** in the left navigation after a Kubernetes
 Read the dry run in full.
 Apply only changes suitable for the cluster.
 
-On August 28, 2026, both clusters had `outofsync: 21` and an empty `lastfatalerror`.
-The dry run showed kube-proxy v1.35.3 on homelab and v1.35.2 on VPS against control planes at v1.36.4.
-CoreDNS was v1.13.2 and Flannel was 0.27.4.
-Earlier control-plane upgrades had left these components behind because no session had applied the held manifests.
-The August 28 sync brought both clusters to kube-proxy v1.36.4, CoreDNS v1.14.6 and Flannel 0.28.8, with zero backlog.
+In August 2026 a control-plane upgrade left kube-proxy, CoreDNS and Flannel behind because the held manifests had never been applied. An empty `lastfatalerror` does not mean the backlog is empty.
 
 [Upstream's version-skew policy](https://kubernetes.io/releases/version-skew-policy/) permits kube-proxy up to three minor versions older than kube-apiserver, but never newer.
 During a mixed-version API-server rollout, kube-proxy must satisfy that limit against every API server it can contact.
-The August 28 one-minor lag was within support, not at its boundary.
 Sync bootstrap manifests during the session that creates the backlog to keep networking components aligned and avoid accumulating skew.
 
-On September 29, 2026, Talos moved from 1.13.9 to 1.14.2 on both clusters.
-Homelab took six minutes, from 21:29 to 21:35 UTC, for one reboot.
-VPS took seven minutes, from 21:36 to 21:43 UTC, to roll three machines.
-Each cluster then had four pending bootstrap objects.
-The sync moved CoreDNS from v1.14.6 to v1.14.7 and both Flannel images from 0.28.8 to 0.28.9.
-It enabled Flannel's nftables setting, added Linux amd64/arm64 affinity to CoreDNS and kube-proxy, and requested 100m CPU and 50Mi memory for kube-proxy.
-Kube-proxy remained v1.36.4.
-Both syncs completed with zero backlog and all active workloads Running and Ready.
-VPS retained `--iface-can-reach=10.0.0.1`, and a pod resolved and connected to a Service with its endpoint on another node.
-
-On September 29, 2026, the Kubernetes sync moved only kube-proxy from v1.36.4 to v1.37.1 on both clusters, retaining CoreDNS v1.14.7 and Flannel 0.28.9 with `outofsync: 0`; the Kubernetes upgrades took five minutes on homelab (22:20–22:25 UTC) and approximately eight minutes on VPS (22:25–about 22:33 UTC).
-
-Current bootstrap state, December 8, 2026: both clusters run Talos 1.14.7 and Kubernetes 1.37.3.
-The reviewed sync moved both Flannel images from 0.28.9 to v0.28.11 and kube-proxy from v1.37.1 to v1.37.3, retaining CoreDNS v1.14.7.
-It removed redundant architecture affinity from kube-proxy and CoreDNS while retaining Linux affinity.
-Both clusters report `outofsync: 0`, with all active workloads Ready.
-VPS retains `--iface-can-reach=10.0.0.1`; DNS and Service traffic from both non-storage nodes to the storage node passed.
-Homelab retains QEMU guest agent 11.1.1 and the standard-catalog Tailscale 1.104.5; no Tailscale bootstrap was needed.
-The same session deployed local-path v0.0.38 on both clusters, NFS CSI v4.13.6 and cert-manager v1.21.3 on homelab.
+Review changes to affinity, resource requests and CNI settings as well as image versions. After sync check DNS, cross-node Service traffic, guest integration and tailnet access.
 
 Read the distinct changed lines to identify what differs across the backlog:
 
@@ -426,7 +396,7 @@ spec:
 
 The live resource includes `backupconfiguration.enabled: true`, which neither documented example shows.
 Preserve that field when editing.
-Both clusters had backups enabled at a one-hour interval on August 28, 2026.
+Read the configured interval with `omnictl get clusters -o json | jq '{cluster:.metadata.id,backup:.spec.backupconfiguration}'`.
 
 Omni never deletes backup objects.
 The bucket grows without bound unless storage-side lifecycle rules limit retention.
