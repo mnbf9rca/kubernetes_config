@@ -34,7 +34,8 @@
   "dockerfile": {
     "managerFilePatterns": [
       "/^homelab/health/mcp/Dockerfile$/",
-      "/^hermes-vm/sandbox-image/Dockerfile$/"
+      "/^hermes-vm/sandbox-image/Dockerfile$/",
+      "/^homelab/ente-image/Dockerfile$/"
     ]
   },
   "npm": {
@@ -48,7 +49,8 @@
   "github-actions": {
     "managerFilePatterns": [
       "/^\\.github/workflows/influxdb-mcp-image\\.yml$/",
-      "/^\\.github/workflows/hermes-security-reviewer-image\\.yml$/"
+      "/^\\.github/workflows/hermes-security-reviewer-image\\.yml$/",
+      "/^\\.github/workflows/ente-export-image\\.yml$/"
     ]
   },
   "description": [
@@ -63,6 +65,27 @@
     "no_longer_used/**"
   ],
   "packageRules": [
+    {
+      "matchFileNames": [
+        "homelab/ente-image/**",
+        ".github/workflows/ente-export-image.yml"
+      ],
+      "groupName": "Ente image inputs",
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash",
+      "platformAutomerge": false
+    },
+    {
+      "matchFileNames": [
+        "homelab/ente-image/Dockerfile"
+      ],
+      "matchPackageNames": [
+        "ente-io/ente"
+      ],
+      "groupName": "Ente CLI",
+      "minimumReleaseAgeBehaviour": "timestamp-required"
+    },
     {
       "matchFileNames": [
         "homelab/**/*.yaml",
@@ -152,6 +175,32 @@
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^homelab/ente-image/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG ENTE_VERSION=(?<currentValue>[0-9]+[.][0-9]+[.][0-9]+)\\s"
+      ],
+      "depNameTemplate": "ente-io/ente",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^ente-cli-v(?<version>[0-9]+[.][0-9]+[.][0-9]+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^homelab/ente-image/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG KOPIA_VERSION=(?<currentValue>[0-9]+[.][0-9]+[.][0-9]+)\\s"
+      ],
+      "depNameTemplate": "kopia/kopia",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>[0-9]+[.][0-9]+[.][0-9]+)$",
+      "versioningTemplate": "semver"
+    },
     {
       "customType": "regex",
       "managerFilePatterns": [
