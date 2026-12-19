@@ -151,7 +151,7 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
   Rigour is calibrated to the stakes, and this is a homelab, not a Mars rover: drop soaks and staged rollouts, and fix forward.
   A runbook an agent executes is simple steps plus latent sharp edges, and nothing else.
   A design review needs a seat whose only brief is deletion; the spec or plan's own author cannot fill it.
-  Detail for these five rules: `docs/operations/agent-teams.md#design-and-scope-rules`.
+  Detail for the rules in these four bullets: `docs/operations/agent-teams.md#design-and-scope-rules`.
 - **Documentation, not agent memories.**
   Do not record repo, cluster, account or adjacent-infrastructure state, or the operator's working-style preferences and process rulings, in an agent's private memory system.
   Operational knowledge goes in the relevant `docs/` file; add a pointer here only if it changes how an agent edits the repo.
@@ -221,7 +221,7 @@ Don't cross them.
   `make check-renovate-scope` hard-fails a pinned image no file in the same cluster's tree puts in scope, an incomplete keel annotation set, and a floating tag with no keel outside a Job or CronJob.
   In scope is not the same as watched: never read a passing guard as evidence that a bump would arrive, and open the dependency dashboard's lookup-warning block when `update-watch` pushes `verdict=renovate-lookup-failed`.
 - **`pinDigests` is on at the top level and off on the keel-managed trees, and that split is load-bearing.**
-  Never merge a "Pin Docker digests" proposal against an image keel owns; extend the first `packageRule` when adding a floating workload outside `homelab/**/*.yaml` and `vps/**/*.yaml`.
+  Never merge a "Pin Docker digests" proposal against an image keel owns; extend the `pinDigests: false` `packageRule` when adding a floating workload outside `homelab/**/*.yaml` and `vps/**/*.yaml`.
   Detail for these three rules: `docs/operations/estate-updates.md#renovate-scope-and-digest-pinning`.
 - **An image tag is not always the whole version. Ask what the image installed into the data.**
   When a stateful image moves, compare the version the data claims (a PostgreSQL extension's `pg_extension` entry, an on-disk schema) with the image, and read the vendor's own manifests before acting.
@@ -261,7 +261,7 @@ Don't cross them.
   `make check-script-substitution` is the guard.
 - **Every script is linted from the render, as POSIX `sh`.**
   Never "fix" a `make check-script-lint` finding by switching to `-s bash`; if a warning is genuinely wrong add a narrow `# shellcheck disable=SCxxxx` **with a stated reason**.
-  Detail for these five guard rules: `docs/operations/apply-workflow.md#guard-rules-for-manifests-and-scripts`.
+  Detail for these guard rules: `docs/operations/apply-workflow.md#guard-rules-for-manifests-and-scripts`; for lint, `docs/operations/apply-workflow.md#check-script-lint-linting-what-the-cluster-actually-runs`.
 - **Update Hermes as one application, including core, the gateway Webapp, bundled dashboard and plugins.**
   Use upstream `hermes update` for core; do not advance core with a raw git pull.
   Update every non-bundled plugin through `hermes plugins update`, accepting only a safe scan verdict and verifying every affected profile.

@@ -20,11 +20,8 @@ Every seat that edits files creates its worktree with its harness's own worktree
 
 The chief of staff keeps its context clean.
 It is the operator's interpreter, not their stenographer.
-When the operator says something, it first works out what that means for the request, for the project and for how the operator works, then replays that reading in a few plain sentences.
-It confirms the reading with the operator when the matter is complex, and acts at that scope once confirmed.
-It never passes the operator's words on verbatim, and it never narrows a general remark to the single instance in front of it.
+How it interprets the operator and when it may dispatch are under [Dispatch rules for the chief of staff](#dispatch-rules-for-the-chief-of-staff).
 It carries the operator's intent, so interpreted, into the brief the builder works from before the builder writes the specification.
-Operator ruling, 2026-10-17: the seat exists to spare the operator long explanations in a text conversation, and relaying words back and forth is the failure the seat exists to prevent.
 It does not read inventories or diffs, or write specifications or plans.
 It rules on disagreements, defective plans and the escalations defined below.
 The builder writes the specification and implementation plan.
@@ -41,7 +38,7 @@ Access does not authorize changes to a cluster.
 Pre-warm SSH, both kubectl contexts, omnictl and talosctl access for every seat.
 Create each worktree, run `scripts/reauth.sh` from the main checkout to authorize its `.envrc`, and only then open that seat's tab and start its agent.
 Every seat runs `scripts/reauth.sh --seat` when it starts to check its inherited service account token and warm SSH, kubectl, omnictl and talosctl access without loading any `.envrc`.
-A non-interactive seat such as Codex does not run the direnv hook, so if `OP_SERVICE_ACCOUNT_TOKEN` is absent it stops and asks to be restarted from a shell where direnv has loaded; re-evaluating `.envrc` inside a child process cannot fix the seat's environment and can prompt through the 1Password desktop app.
+If `OP_SERVICE_ACCOUNT_TOKEN` is absent, the seat stops and asks to be restarted from a shell where direnv has loaded; the reason is under [Secret flow](apply-workflow.md#secret-flow-1password--op-run--envsubst--kubectl).
 Use [Omni access](omni-access.md) for setup and authentication.
 The kubectl contexts are `cynexia-homelab` and `cynexia-vps`.
 A browser sign-in prompt during unattended work blocks that seat until the operator returns.
@@ -96,8 +93,7 @@ Review that batch once.
 ### Ownership and waiting
 
 After a review, the next move belongs to the builder.
-Run every step your credentials and tools allow, including restore drills with the job key.
-Ask the operator only for private-vault access, browser sign-in or publication approval.
+Run every step your credentials and tools allow, and ask the operator only for what [Dispatch rules for the chief of staff](#dispatch-rules-for-the-chief-of-staff) lists.
 Re-prompt once after fifteen minutes without a reply, then escalate continued silence to the chief of staff.
 Operator ruling, 2026-09-20: never run long tasks synchronously.
 Never block your turn on another seat or cluster Job for more than about one minute.
@@ -116,8 +112,7 @@ The completion line includes the verdict.
 The builder sends no per-round updates to the chief of staff.
 The chief of staff reports to the operator only at milestones: spec ready, plan ready, deployed or blocked.
 A decision only the operator can make is also a reporting milestone.
-Use absolute paths for every file named in messages to the operator, so links are clickable.
-Every message to the operator follows [Messages to the operator](#messages-to-the-operator): verdict first, then what needs the operator, in plain English, with the agent's working state left in the ledger.
+Every message to the operator follows [Messages to the operator](#messages-to-the-operator): verdict first, then what needs the operator, in plain English, with absolute paths for every file named and the agent's working state left in the ledger.
 This applies to the chief of staff's replies and to anything an agent sends on the operator's behalf, such as Hal's morning email.
 
 ### Escalation
@@ -146,12 +141,12 @@ The wait is for work the chief of staff proposes itself, or a scope it has widen
 
 - Operator ruling, 2026-12-08, after a chief of staff answered "dispatch builder to read release notes" with two briefs and a request for permission: "of course an instruction to 'dispatch...' means dispatch".
 - Operator ruling, 2026-10-18, after a chief of staff dispatched three briefs in one afternoon before any of them had been agreed: "didn't I explicitly tell you to stop dispatching things until we've agreed them".
-- Operator ruling, 2026-10-17: the seat exists to spare the operator long explanations in a text conversation, and an agent that captures what was said and relays it is not doing the job.
+- Operator ruling, 2026-10-17: the seat exists to spare the operator long explanations in a text conversation; an agent that captures what was said and relays it is not doing the job, and relaying words back and forth is the failure the seat exists to prevent.
 
 The chief of staff reads this document before dispatching anything and follows its seat identity and addressing rules.
 The chief of staff does not read inventories, diffs or cluster state itself; those belong to the builder and the reviewer, and reading them is what fills the context the seat exists to keep clean.
 Pass handovers as file paths under `.superpowers/sdd/<plan>/`, never pasted output, with the chief of staff outside that loop.
-Run every step your credentials and tools allow; ask the operator only for private-vault access, browser sign-in or publication approval not already granted by a standing ruling.
+Run every step your credentials and tools allow, including restore drills with the job key; ask the operator only for private-vault access, browser sign-in or publication approval not already granted by a standing ruling.
 On 2026-09-29, a chief of staff was asked to "get subagent or codex to review" an upgrade; it dispatched two generic Claude subagents and read the cluster inventories itself without opening this document.
 
 **The three seats scale down for documentation-only work.**
@@ -170,7 +165,7 @@ Those are the only two places a worktree of this repository may live: never `/tm
 A worktree anywhere else is invisible to the harness that should clean it up, may sit outside what the sandbox can read or authorize, and leaves an entry in `git worktree list` that outlives its directory.
 
 **Whoever opened a worktree removes it when its pull request merges or the work is abandoned**: run `git worktree remove <path>`, then delete the branch.
-`scripts/reauth.sh` checks every registered worktree, so one left behind fails every later run until somebody removes it.
+`scripts/reauth.sh` checks every registered worktree, so one left behind fails every later run once its `.envrc` falls behind the main checkout's, until somebody removes it.
 On 2026-11-15 that list held one worktree in `/private/tmp` whose directory had already gone and one under `.claude/worktrees/` whose pull request had merged, and the second failed the operator's re-authentication.
 
 Several agents and sessions share the main checkout at once, so its current branch is not yours to assume: run `git branch --show-current`, confirm it, and only then commit.

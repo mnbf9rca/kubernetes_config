@@ -42,7 +42,7 @@ Why this shape:
 Diagnostics when a value doesn't arrive:
 
 - `make require-vars` — re-enters under `op run` and asserts every `REQUIRED_VARS` entry is set **and** resolved (a value still holding a literal `op://...` string is reported UNRESOLVED, which is what catches a silent resolution failure).
-  A healthy tree prints `OK: 42 / 42 required vars set` — one per `REQUIRED_VARS` entry, so the number tracks that list.
+  A healthy tree prints `OK: <n> / <n> required vars set`, where `<n>` is the number of `REQUIRED_VARS` entries in the `Makefile`.
 - `direnv reload` — only relevant to `OP_SERVICE_ACCOUNT_TOKEN`.
   It does **not** refresh secret values, because no secret value is ever in the shell to refresh; see [rotation](#rotating-a-secret) below.
 - If the service account cannot read the referenced vault item, the var reports MISSING even though `.env.tpl` looks right.
@@ -199,7 +199,7 @@ Use it only for secrets that genuinely can't be single-line; everything else flo
 
 | Target | What it does |
 |---|---|
-| `check-tools` | Asserts `kubectl kustomize envsubst op direnv talosctl omnictl jq shellcheck` are on PATH |
+| `check-tools` | Asserts `kubectl kustomize envsubst op direnv talosctl omnictl jq shellcheck actionlint` are on PATH |
 | `check-context` | Asserts `kubectl current-context == cynexia-homelab` (override with `HOMELAB_CONTEXT=`) |
 | `check-vars-consistency` | Asserts `ENVSUBST_VAR_NAMES` ⊆ `REQUIRED_VARS`. Runs in the parent shell, before the `op run` child exists. Cannot detect a var *missing* from `ENVSUBST_VAR_NAMES` — `PLACEHOLDER_SCAN` inside `apply-*` does |
 | `check-placeholder-coverage` | Renders both trees and asserts no `${VAR}` declared in `.env.tpl` survived envsubst. `apply-homelab`/`apply-vps` run the same scan inline instead of depending on this target, so they pay no second render |
@@ -290,11 +290,7 @@ The Python phase is repo-wide whichever cluster is named: it needs no render and
 
 ### `check-renovate-scope`: one container, one update mode
 
-Every workload on both clusters floats unless no floating channel exists.
-Floating Deployments, DaemonSets and StatefulSets carry the full keel annotation set, including keel itself on `latest`.
-Floating Jobs and CronJobs use `imagePullPolicy: Always` without keel annotations.
-The only repo-owned runtime image pin is the `alpine/k8s` backup toolbox, which has no floating channel and receives Renovate version and digest proposals.
-Talos, Kubernetes and homelab remote-base bundles remain interactive updates a few times a year through `/update-estate`.
+The policy this guard enforces, that every workload floats unless no floating channel exists, is under [Renovate scope and digest pinning](estate-updates.md#renovate-scope-and-digest-pinning).
 
 An entirely pinned workload carrying keel annotations is frozen while looking covered, because `keel.sh/match-tag` on a pin only refreshes the digest.
 An incomplete keel annotation set is worse than none, because without `match-tag` keel silently downgrades a semver tag to `:latest`.
@@ -322,7 +318,7 @@ A digest pins the image even when its tag names a floating channel.
 
 **Remote-base images are advisory, in every mode.**
 An image named by no file in the cluster's own tree came from a remote base — cert-manager, the CSI drivers, local-path-provisioner — so nothing here can edit the reference; it moves only when the base's own ref moves.
-That is not the same as unreachable: the VPS local-path base is pinned as `?ref=v0.0.37`, which the kustomize manager parses, so Renovate proposes that bump even though the guard still calls the image advisory.
+That is not the same as unreachable: the VPS local-path base is pinned with a `?ref=<tag>` query, which the kustomize manager parses, so Renovate proposes that bump even though the guard still calls the image advisory.
 Failing an apply on somebody else's manifest produces a gate people route around, so those are printed as advisories and do not fail the check, exactly as `check-script-lint` treats upstream findings.
 Ownership is therefore established *before* any verdict, not only before the scope one: a remote base that ever shipped keel annotations on a pinned tag would otherwise hard-fail an apply over a manifest this repo cannot edit.
 
@@ -348,9 +344,7 @@ The guard checks annotation names, not their values.
 The Job and CronJob exception exists because every run starts a fresh pod that re-pulls the tag, which is why `jottacloud-backup` is legal on `:latest` with no annotations and needs no written exemption.
 A `packageRule` alone does **not** widen scope, and the guard does not evaluate package-rule enablement.
 
-Renovate disables updates for the selected floating channels with a Kubernetes-only `matchCurrentValue` rule, preserving PostgreSQL major streams.
-Digest pinning is off for `homelab/**/*.yaml` and `vps/**/*.yaml`, with an override for `alpine/k8s`.
-MCP build inputs retain automerge after their checks and stability wait; no monthly schedule remains.
+The Renovate settings that sit beside this guard, the floating-channel rule, the digest-pinning split and automerge, are under [Renovate scope and digest pinning](estate-updates.md#renovate-scope-and-digest-pinning).
 
 **`check-renovate-scope-homelab` and `check-renovate-scope-vps` each run in their cluster's `diff-*` and `apply-*` preflight**, on the public half, as of the 2026-08-26 commit that widened Renovate to `homelab/**` and `vps/**`.
 Each chain now reads the same way: a context assertion, a vars-consistency check, **five per-cluster guards** — `check-script-substitution`, `check-job-ttl`, `check-ping-bodies`, `check-script-lint` and `check-renovate-scope`, each running as its own cluster's half — and one guard that has no half, `check-keel-fresh-parity`.
@@ -367,10 +361,10 @@ That is a ruling rather than a side effect.
 A divergence means one cluster's dead-man's-switch may be broken, and nothing in the divergence itself says which, so neither cluster moves until it is resolved.
 A per-cluster split would not even be coherent: the guard compares both trees, so a homelab-only variant would fail on a VPS-only edit anyway.
 The coupling is the kind that gets routed around under time pressure; the answer is that the guard names the offending line and the fix — finish the edit.
-What it allows through is a short, stated list — the two copy notes, the image floor, the schedule, the monitor name, the runner-script and manifest paths, the `nodeSelector`, the 1Password vault path and the token variable — and everything else must match byte for byte.
+What it allows through is the short, stated list under [A deliberate copy across the two clusters is enforced](#a-deliberate-copy-across-the-two-clusters-is-enforced), and everything else must match byte for byte.
 Its own header carries the list and the reasoning.
 
-The current `IMAGE_FLOOR` values are 20 for homelab and 12 for VPS, counting deduplicated images across keel-annotated workloads.
+The current `IMAGE_FLOOR` values are 25 for homelab and 12 for VPS, counting deduplicated images across keel-annotated workloads.
 
 Arming the update-mode guard originally needed wider scope because pinned images then existed outside the three watched homelab trees.
 Any future repo-owned pin outside Renovate's scope still fails the guard.
@@ -593,7 +587,7 @@ Jobs *generated by a CronJob* are exempt and the check ignores them: each run ge
 
 The composition of that preflight, and why three of its five per-cluster guards are render-based, is set out under [`check-renovate-scope`](#check-renovate-scope-one-container-one-update-mode); the preflight runs on all four of `diff-homelab`, `apply-homelab`, `diff-vps` and `apply-vps`.
 Keep the render-based distinction when editing either guard list.
-`make check-workflows` — actionlint with shellcheck over `.github/workflows/` — is deliberately **not** in that preflight, because a workflow renders nothing and reaches no cluster; it runs in the workflow's own `lint` job on every push and pull request, and by hand.
+`make check-workflows` — actionlint with shellcheck over `.github/workflows/` — is deliberately **not** in that preflight, because a workflow renders nothing and reaches no cluster; it runs in the `lint` job of `.github/workflows/influxdb-mcp-image.yml` on every pull request, and by hand.
 
 ### A deliberate copy across the two clusters is enforced
 

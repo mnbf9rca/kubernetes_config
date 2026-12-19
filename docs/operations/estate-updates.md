@@ -15,9 +15,7 @@ The strategy lives in the gitignored design note `docs/superpowers/specs/2026-08
 | Hermes application | Upstream `hermes update` for core, dashboard and gateway Webapp, plus plugin updates | Operator choice | Existing daily `hermes-app-alive` monitor |
 | Hermes operating system | `unattended-upgrades` | Existing timer | Existing daily `hermes-app-alive` monitor indirectly |
 
-Everything on both clusters floats unless its image has no floating channel.
-Floating Deployments, DaemonSets and StatefulSets carry the full Keel annotation set.
-Every floating container uses `imagePullPolicy: Always`, explicitly for non-`latest` tags; Jobs and CronJobs omit Keel annotations.
+Everything on both clusters floats unless its image has no floating channel; the rule is under [Renovate scope and digest pinning](#renovate-scope-and-digest-pinning).
 PostgreSQL stays within `pg17`, `17-alpine`, or `16-alpine`; major upgrades remain explicit dump-and-restore operations.
 Restic binaries float, while repository-format migrations remain explicit operations.
 Nightly dumps are the accepted recovery path for application schema changes.
@@ -40,22 +38,18 @@ The second workflow builds `ghcr.io/mnbf9rca/hermes-security-reviewer` from `her
 Its PR build tests and signs the candidate; `sandbox-promote` verifies and promotes the same digest to `stable` after merge.
 The reviewer profile follows `stable`, and the VM's weekly refresh pulls it and replaces only idle stale-image containers.
 It needs no cluster manifest apply.
-Its build inputs retain the seven-day stability wait; delivery and rollback are in [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
+Delivery and rollback are in [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
 
 The third workflow builds `ghcr.io/mnbf9rca/ente-export` from `homelab/ente-image/`.
 Its PR build tests the Ente CLI and Kopia runner and signs the candidate; `ente-promote` verifies that signature after merge and tags the same digest `latest`.
 The next CronJob run pulls it, so it needs no cluster manifest apply.
-Renovate automerges its inputs after green checks and the routine three-day wait.
 
-The InfluxDB MCP build-input group automerges after its three required checks and the three-day `minimumReleaseAge` wait pass.
-An open Renovate pull request with a failed check therefore needs attention.
-Read the failed check before taking further action.
-Do not merge past a failed or pending check.
+The checks each workflow reports, the stability waits and when Renovate automerges its inputs are under [Status checks and the image workflows](#status-checks-and-the-image-workflows).
 
 ## Status checks and the image workflows
 
 **Read a PR's status checks before merging it, and treat a check that has not reported as a refusal.**
-`renovate.json` sets `minimumReleaseAge` to `3 days`, so every Renovate pull request carries a `renovate/stability-days` check that is `PENDING` until the release is three days old.
+`renovate.json` sets `minimumReleaseAge` to `3 days`, and to `7 days` for the reviewer-image inputs, so every Renovate pull request carries a `renovate/stability-days` check that is `PENDING` until the release is that old.
 The check is the whole of the stability policy — nothing on the repository enforces it — so merging past a `PENDING` one silently discards the wait the policy exists to impose.
 Read it, for any PR, with:
 
@@ -74,10 +68,10 @@ Renovate's own build-inputs pull requests **automerge** once those three and the
 
 `.github/workflows/ente-export-image.yml` reports `ente-changes` and `ente-build` on every PR and tests the Ente CLI and Kopia runner when inputs change.
 Renovate automerges the Ente CLI and other Ente image inputs after green checks and the routine three-day wait.
-On merge, `ente-promote` promotes the signed digest as described under Update ownership.
+On merge, `ente-promote` promotes the signed digest as described under [Update ownership](#update-ownership).
 
 `.github/workflows/hermes-security-reviewer-image.yml` builds and tests the reviewer sandbox as UID/GID 1000 in a login shell, signs its PR digest and promotes that same digest when the pull request merges.
-Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once those three checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`.
+Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once `sandbox-changes`, `sandbox-build`, the other reported checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`.
 Delivery and rollback: [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
 
 Other PRs still report the changes/lint checks; image builds skip when their inputs are unchanged.
@@ -90,8 +84,8 @@ The repository accepts squash merges only, so the merge command is `gh pr merge 
 **Every workload on both clusters floats unless no floating channel exists.**
 Use the full keel annotation set on floating Deployments, DaemonSets and StatefulSets, including keel itself on `latest`.
 Numeric streams such as `2`, `v3`, `pg17`, `16-alpine`, `17-alpine` and `3-alpine` are floating channels.
-Set `imagePullPolicy: Always` on every floating container; omit keel annotations from Jobs and CronJobs.
-The only repo-owned runtime image pin is `alpine/k8s`, which has no floating channel and receives Renovate proposals.
+Set `imagePullPolicy: Always` on every floating container, explicitly on non-`latest` tags; omit keel annotations from Jobs and CronJobs.
+The only repo-owned runtime image pin is `alpine/k8s`, which has no floating channel and receives Renovate version and digest proposals.
 Talos, Kubernetes and homelab remote-base bundles remain interactive updates a few times a year through `/update-estate`.
 The guard that enforces this is [`check-renovate-scope`](apply-workflow.md#check-renovate-scope-one-container-one-update-mode).
 
@@ -100,7 +94,7 @@ The guard that enforces this is [`check-renovate-scope`](apply-workflow.md#check
 Two kinds of image sit outside that, and the guard treats them differently.
 An image from a **remote base** is named by no file here, so nothing can edit the reference — it moves only when the base's own ref moves.
 `check-renovate-scope` prints those as advisories.
-That is not the same as unreachable: `vps/bootstrap/local-path/kustomization.yaml` pins its base as `?ref=v0.0.37`, which the `kustomize` manager parses, so Renovate proposes that bump even though the image itself is still reported advisory.
+That is not the same as unreachable: `vps/bootstrap/local-path/kustomization.yaml` pins its base with a `?ref=<tag>` query, which the `kustomize` manager parses, so Renovate proposes that bump even though the image itself is still reported advisory.
 An image **embedded inside another resource** — local-path-provisioner ships its helper Pod as a block scalar in a ConfigMap — the guard cannot see at all, so it says nothing about it: silence, not an advisory.
 Everything else hard-fails, so a new pinned image that nothing is configured to watch cannot reach a cluster.
 
@@ -115,7 +109,7 @@ The guard does not evaluate package-rule enablement or prove that a lookup succe
 **`pinDigests` is on at the top level and off on the keel-managed trees, and that split is load-bearing.**
 `pinDigest` is an updateType that fires on any Docker dependency without a digest, **floating tags included**, so top-level `pinDigests` over the widened scope would have Renovate propose "Pin Docker digests" against the images keel owns.
 Merging one recreates the pinned-tag-with-keel-annotations state this whole arrangement abolishes, and leaves keel rewriting the live digest every six hours against a repo holding a different one — so `make diff-homelab` reports a changed Deployment forever.
-The first `packageRule` turns it off for `homelab/**/*.yaml` and `vps/**/*.yaml`; the `alpine/k8s` rule restores digest pinning.
+The `packageRule` that matches `homelab/**/*.yaml` and `vps/**/*.yaml` turns it off; the `alpine/k8s` rule restores digest pinning.
 Extend that rule when adding a floating workload outside those paths.
 A Kubernetes-only `matchCurrentValue` rule disables Renovate updates for floating channels, including PostgreSQL major streams.
 MCP build inputs retain automerge after their checks and stability wait; no monthly schedule remains.

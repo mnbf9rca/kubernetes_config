@@ -44,7 +44,7 @@ kubernetes_config/
 ├── docs/                     # operational documentation (docs/superpowers/ is gitignored)
 ├── .github/workflows/        # signed PR image builds: InfluxDB MCP, Ente export and reviewer sandbox
 ├── homelab/                  # Talos homelab cluster
-│   ├── kustomization.yaml    # top-level: bootstrap + secrets + workloads + backup + health + hindsight
+│   ├── kustomization.yaml    # top-level: bootstrap + secrets + workloads + backup + health + ops + hindsight
 │   ├── talos/                # Omni ConfigPatches resources (applied via `make apply-talos`)
 │   ├── bootstrap/            # platform: namespaces (with PSA labels), local-path, NFS CSI, cert-manager, traefik, keel, cloudflared
 │   ├── workloads/            # application workloads (one file per service, --- separated, no ns override)
