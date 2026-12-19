@@ -490,7 +490,7 @@ A missing or non-string dashboard body produces `api-error` and pushes nothing.
 The tests protect that ordering and whole-token truncation.
 No PR counts, age fields or thresholds are emitted.
 
-**The estate update check** records operator sessions. Read its period and grace in healthchecks.io.
+**The estate update check** records operator sessions. When creating it, allow 45 days between sessions plus seven days of grace. Check the effective period and grace in healthchecks.io.
 Only an operator pings this check; repository activity cannot reset it.
 Ping it with:
 

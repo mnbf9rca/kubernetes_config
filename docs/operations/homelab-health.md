@@ -104,11 +104,17 @@ Check the account’s identity providers and the policy’s login methods togeth
 
 Dynamic client registration is gated by a **redirect-URI allowlist** (`oauth_configuration.dynamic_client_registration.allowed_uris` on the Access app).
 A client whose callback is not listed gets `400 invalid_client_metadata: "redirect_uri is not allowed by the account configuration"` at registration — this is what blocked the Hermes agent until 2026-08-22.
-Read that field before changing it. Compare the exact callback the client sends, including the server-name suffix on Hermes dashboard and Webapp callbacks (`/api/mcp/oauth/callback/*`). Check both Claude domains when restoring Claude registration. Loopback callbacks have a separate exception.
+Read that field before changing it and preserve other approved entries. For a rebuild, restore the following callback patterns.
+
+- `https://claude.ai/api/mcp/auth_callback`
+- `https://claude.com/api/mcp/auth_callback`
+- `https://hermes.cynexia.com/api/mcp/oauth/callback/*` (dashboard)
+- `https://hermes-web.cynexia.com/api/mcp/oauth/callback/*` (Webapp)
+
+Compare the client’s exact callback with the pattern. The Hermes wildcard covers the server name. Loopback callbacks have a separate exception.
 **Every new MCP client host needs its callback added**, by a GET-then-full-PUT of the app.
-Like everything else about this app, the list is account-side state this repo cannot restore: re-creating the Access app means re-entering it.
+The repository cannot provision the account-side allowlist. Re-enter it when rebuilding the Access app.
 This setup replaced the Pomerium proxy (daily re-auth from its 14h session expiry; DCR disabled, locking out non-allowlisted MCP clients).
-The retired Google OAuth client is kept until 2026-08-29 as a fallback; delete it after that if nothing has needed it.
 
 **An IP-bypass Access policy on a Managed OAuth app silently breaks OAuth bootstrap** for every client egressing from that IP: the MCP SDK only starts an OAuth flow when it receives a 401 challenge, and a bypassed request reaches the origin with 200, so no flow ever starts.
 Clients that already hold tokens keep working — token refresh goes directly to `cynexia.cloudflareaccess.com`'s token endpoint, which the bypass never touches — so the failure appears only for **fresh** token stores.
@@ -559,7 +565,7 @@ None of them are created by `make apply-homelab`.
    The job lists the zones with `GET /zones` on every run and reads analytics for each; it never writes to Cloudflare, so any edit scope is blast radius bought for nothing.
    Store as `op://Homelab/cloudflare/api-token`.
    The `zone-ids` field on that item is read by nothing since 2026-10-20.
-2. **Kuma push monitor** for the hourly analytics job. Use the [push timing guidance](uptime-kuma.md#push-monitors).
+2. **Kuma push monitor** for the hourly analytics job. On creation use a one-hour heartbeat and split two hours of retry allowance over two waits to absorb a failed push and a queued check. Verify [push timing](uptime-kuma.md#push-monitors).
    Token into `op://Homelab/health-healthchecks/cloudflare-kuma-push-token`.
 3. **InfluxDB bucket and token**: `make health-influx-bucket-bootstrap BUCKET=cloudflare`, in a plain terminal.
    See below.
@@ -787,7 +793,7 @@ None of them are created by `make apply-homelab`.
 
 1. **DNS for the callback host.** `withings.cynexia.net`, an A record to `10.100.0.100`. It exists only so the browser lands on something during authorization; Traefik answers 404 with the wildcard certificate and the code is read from the address bar.
 2. **Withings client credentials** in 1Password as `op://Homelab/health-withings/` with `client-id` `[text]`, `client-secret` concealed, and `redirect-url` `[text]` holding `https://withings.cynexia.net/oauth-callback`. The application is registered as a Public API integration in the Development environment with that redirect URI.
-3. **Kuma push monitor** for the Withings job. Store its token in `op://Homelab/health-healthchecks/withings-kuma-push-token` as text.
+3. **Kuma push monitor** for the Withings job. Start with a 30-minute heartbeat and one 15-minute retry so a missed run leaves time to recover within the eight-hour token grace period. Store the token in `op://Homelab/health-healthchecks/withings-kuma-push-token` as text.
 4. **InfluxDB bucket and token**: `make health-influx-bucket-bootstrap BUCKET=withings`, in a plain terminal. It prints one live token, so run it outside an agent session.
 
 The tree already carries the `withings-token` key on the `health-influxdb` Secret, its `.env.tpl` line and both Makefile variable list entries.
@@ -1183,6 +1189,6 @@ The refresh token lives a year and every successful run renews it.
 
 - Garmin points can't carry a `person` tag (upstream limitation of the v1-compat write path); Apple points get a hardcoded `person=rob` static tag instead of a real multi-person model.
   The Phase 2 facade / person-registry design is expected to absorb this.
-- Cloudflare Access service-token in front of the tunnel hostnames (the bearer token plus the Access app's email policy suffices for now; also the path to true end-to-end MCP edge monitoring — see [uptime-kuma.md](uptime-kuma.md)).
+- Cloudflare Access service-token in front of the tunnel hostnames (the bearer token plus the Access app's email policy suffices for now; also the path to true end-to-end `Data MCP` monitoring — see [uptime-kuma.md](uptime-kuma.md)).
 - More Grafana Cloud alert rules (Phase 3).
 - PSA hardening from `baseline` to `restricted`.

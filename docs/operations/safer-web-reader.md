@@ -179,8 +179,10 @@ python3 -m unittest discover -s hermes-vm/plugins/safer-reader-broker -p 'test_*
 ```
 
 These tests cover the dated repository code. Compare the installed interface with the live persona before recovery.
+The persona can name the tools and spell out the five-key envelope. Coordinate any rename or schema change across both in the same change.
 Disabling the ordinary Kanban tools can also remove their lifecycle instructions.
 A plugin load warning, a changed private helper or a renamed toolset can leave a worker without its intended restrictions.
+If the warning lacks a traceback, repeat the diagnostic dispatch privately with `HERMES_PLUGINS_DEBUG=1` and protect the resulting logs.
 
 ## Verification procedure
 
@@ -188,7 +190,8 @@ In October 2026 a managed worker lost its profile deny-list and gained Kanban ca
 Keep the repair scoped to the reader. Do not trust a successful completion alone.
 
 1. Dispatch a real task with a harmless public URL and no private context. Inspect the stored session, discovery results and effective tools, including deferred bridge calls.
-   A CLI tool list alone misses runtime additions. A fully deferred schema can also leave an in-process guard without a reliable list.
+   A CLI tool list alone misses runtime additions. The in-process guard can log and continue when a missing, empty or fully deferred list cannot be trusted. Require refusal when a trustworthy list contains an unexpected tool.
+   Exclude the parallel-call wire marker `multi_tool_use.parallel` from the capability count. Check the actual tools behind each bridge.
 2. Require exactly the [approved surface](#the-tool-surface-which-is-the-whole-of-the-containment). Verify a guessed Kanban read is refused, including through the tool bridge, and check that an authorized profile retains its native operations.
 3. Check that malformed completion cannot partially update the board and a valid envelope completes only the assigned task.
 4. Exercise a multi-piece page, an unreachable page and a harmless injection fixture. Require explicit uncertainty on incomplete evidence. Passing the fixture does not make a model immune to hostile text.

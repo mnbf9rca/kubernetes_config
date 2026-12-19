@@ -157,6 +157,10 @@ Keep the dashboard’s separate Uptime policy when editing Access.
 
 ### Lessons from application updates
 
+- Check the effective context window and compaction threshold after an update. Without live or cached account limits, a model missing from the offline allowlist can silently receive a much smaller window than its saved name suggests.
+- For the house mailbox, start the subject with `House:` followed by a space. Mail without that prefix can be silently ignored. Check the receiving filter before diagnosing transport failure.
+- The operator declined `google`, `hermes-mobile-app-connector`, `qqbot` and `weixin` during the Hermes 1.0 update. A later catalog offer alone gives no permission to install them.
+
 - A successful PM setup receipt can coexist with an interrupted application update. Check the source, install stamp, selected runtime and stored schemas together.
 - An older system SQLite can wrongly report FTS5 trigram corruption. Check the stopped copy using the selected store runtime.
 - Restart the serving processes before assessing Memory or plugin availability. A successful CLI probe alone does not establish gateway readiness.
@@ -186,6 +190,10 @@ Preserve stale restart markers and incompatible plugin manifests privately befor
 
 ## Rollback
 
+On the operator’s Mac, locate private recovery directories with `find "$HOME/.codex" "$HOME/Downloads" -maxdepth 1 -type d -name 'hermes-recovery-*' -print`.
+Check the archive against its private integrity record before extracting. Keep checksums beside the archives and retain these credential-bearing files until the operator authorizes deletion.
+An archive taken mid-update can combine completed source with older stores. The October 15 `pre-completion.tar.gz` is one such recovery point. Check migration state and unit compatibility before starting any restored services.
+
 Restore a matching stopped-state archive: source, PM generations/interpreter targets, launchers, configs, clients, units/drop-ins, stores and WALs together.
 Stop all serving units, observer timers/services, worker scopes and sandbox writers first; retain the reboot hold.
 Create private failed-state parents outside every archived tree and outside the archive location, on the destination filesystems.
@@ -198,7 +206,7 @@ Do not erase ledgers, restore only Git, shrink disks, or roll back remote Hindsi
 
 ## Topology: what runs where
 
-Each profile owns its persona, secrets, mailboxes, memories and sessions. The shared gateway serves all six profile contexts.
+Each profile owns its persona, secrets, mailboxes, memories and sessions. Check the shared gateway for admitted profiles.
 Check the gateway’s profile connections and `hermes profile list` for admission. Keep quarantined reader and security review roles worker-only.
 
 ### The processes
@@ -392,7 +400,7 @@ loginctl enable-linger hermes
 
 ### 3. Create the monitor and store its token
 
-Create a PUSH monitor for the daily scheduler heartbeat with enough grace for maintenance. Store the token as `[text]` at `op://hermes/hermes-app-alive/kuma-push-token`.
+For a new daily scheduler push monitor, start with a 24-hour heartbeat and one six-hour retry to allow for maintenance. Store the token as `[text]` at `op://hermes/hermes-app-alive/kuma-push-token`.
 The monitor and the vault field are both created by hand; no manifest in this estate assembles the URL.
 See [uptime-kuma.md](uptime-kuma.md#push-monitors).
 
@@ -1169,6 +1177,13 @@ Pull that image, recreate only proven idle reviewer containers, and record missi
 Do not change registry stable or managed scope to roll back one profile.
 
 ### Security reviewer operation
+
+Before admitting review work after a rebuild or update, verify the isolation boundary in a real worker.
+
+- Disable messaging and API adapters, external memory and 1Password. Require an empty `mcp_servers` map.
+- Limit the CLI and worker to `web`, `file`, `terminal`, `skills` and `kanban` plus `reviewer_tooling_request`. Exclude Home Assistant, mail, MCP, cron tools and host-shell access.
+- Treat targets as untrusted data. Require static inspection only. Never run target scripts, tests, hooks or builds, install dependencies, apply automatic fixes or publish results.
+- Tool requests must remain blocked and unassigned for the operator. The request tool deliberately bypasses dispatcher assignment so a request cannot dispatch work.
 
 `R` below means `/home/hermes/.hermes/profiles/security_reviewer`. Check the selected provider and model in the profile before troubleshooting an authentication failure.
 

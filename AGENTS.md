@@ -152,7 +152,7 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
   A runbook an agent executes is simple steps plus latent sharp edges, and nothing else.
   A design review needs a seat whose only brief is deletion; the spec or plan's own author cannot fill it.
   Detail for the rules in these four bullets: `docs/operations/agent-teams.md#design-and-scope-rules`.
-- **Keep project and infrastructure knowledge in shared docs and operator preferences and rulings here.** Never store either in private agent memory. Link here when a rule affects repository edits.
+- **Keep project, cluster, account and infrastructure knowledge in shared docs and operator preferences and rulings here.** Never store either in private agent memory. Add a pointer here only when a rule changes how an agent edits the repository.
 - **Markdown is not hard-wrapped** (operator ruling, 2026-08-27).
   Write one line per sentence, or per paragraph where a paragraph is one thought.
   Files that ship to a machine and are read with `cat` or `less` keep their roughly 80-column wrapping; no Markdown file is in that set.
