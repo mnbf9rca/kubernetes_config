@@ -12,7 +12,7 @@ Everything else about the VM, including stable application updates, is in [herme
 ## Where to inspect the reader
 
 As `hermes` on the VM inspect the live profile at `~/.hermes/profiles/safer_web_reader/`, including its persona and profile-local plugins.
-The [broker snapshot](../../hermes-vm/plugins/safer-reader-broker/) records a repository revision dated 2026-12-12.
+The operator maintains the [broker source](../../hermes-vm/plugins/safer-reader-broker/) in this repository.
 It cannot establish what a dispatched worker can do.
 Use `hermes kanban --board <board> list` and the selected task log under `~/.hermes/kanban/boards/<board>/logs/`.
 Select the actual requesting board, including `hal` for [house-check work](hal-daily-check.md).

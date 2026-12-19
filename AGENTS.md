@@ -160,7 +160,7 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
 - **Leave the whole file better than you found it.**
   When you edit a document, run a prose-quality pass over all of it, and pass that instruction on to any subagent you give documentation work.
 - **2026-12-19 operator ruling.** Document design, decisions, procedures and hazards. Give the lookup instead of live values.
-- **2026-12-19 operator ruling.** Agents own their live profiles. Document operator rulings, contracts and infrastructure. Treat agent files here as dated snapshots.
+- **2026-12-19 operator ruling.** Agents own their live profiles. Document operator rulings, contracts and infrastructure. Treat agent-owned copies here as dated snapshots. See [ownership boundaries](docs/operations/agent-teams.md#documentation-rules).
   See [documentation rules](docs/operations/agent-teams.md#documentation-rules).
 
 ## Clusters at a glance
@@ -307,7 +307,7 @@ kubernetes_config/
 ├── .github/workflows/    # signed image builds: InfluxDB MCP, Ente export, reviewer sandbox
 ├── homelab/              # Talos homelab cluster: talos/ bootstrap/ workloads/ secrets/ ente-image/ health/ ops/ hindsight/ backup/
 ├── vps/                  # Hetzner Talos cluster, same sub-layout
-├── hermes-vm/            # VM infrastructure and agent snapshots
+├── hermes-vm/            # operator infrastructure and reviewed profile components
 ├── nut-pi/               # canonical NUT Pi configuration and scripts
 ├── scripts/              # repo-level helpers, the check-* guards, reauth.sh
 ├── legacy-microk8s/      # frozen reference copies of the old microk8s manifests

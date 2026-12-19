@@ -16,10 +16,11 @@ Hal owns the live profile at `/home/hermes/.hermes/profiles/hal/`, including scr
 The operator maintains the [daily tools](../../hermes-vm/plugins/hal-daily-check/) and [email adapter](../../hermes-vm/plugins/hal-email-verdict/) here.
 Review plugin changes against the installed libraries before deployment.
 Keep the profile’s integration tests beside those libraries.
-Never overwrite them with repository unit tests.
+Install only `__init__.py` and `plugin.yaml` from each plugin directory.
+Copying the entire directory can overwrite the profile’s integration tests.
 
 Recover Hal from the [nightly Hermes backup](homelab.md#hermes-vm-backup-and-restore).
-On 19 December 2026 the off-site archive passed its integrity check and all 25 selected files matched the profile.
+On 19 December 2026 the off-site archive passed its integrity check and all 25 selected files matched their live counterparts on the Hermes VM.
 That check justified retiring the repository copies without a full application import.
 The operator accepts up to a day of changes lost between successful backups.
 
@@ -46,6 +47,7 @@ Report an integration error under **Needs you** only if the integration is still
 Keep recovered and unknown errors in diagnostics regardless of recurrence.
 Omit initial Home Assistant Core releases (`YYYY.M.0`) from update cards, assessment emails and morning reminders, including cached advice.
 Consider patches from `YYYY.M.1` onward for assessment and reporting.
+This rule applies only to the initial release and grants no installation authority.
 Report completed requests under **Done for you**, actionable dated reminders under **Needs you** and gaps under **Could not finish**.
 Omit empty sections.
 Distinguish saved advice for the exact installed and offered versions from new assessments.

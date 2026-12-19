@@ -260,7 +260,9 @@ Keep a repository-defined limit when its rationale matters and point to the sett
 **Operator ruling, 2026-12-19. An agent owns its live profile.**
 Document the operator’s authority, expected interactions, managed infrastructure and recovery boundaries.
 For agent-owned scripts, plugins, skills, persona, jobs, memory and configuration, consult the profile on the Hermes VM at `~/.hermes/profiles/<profile>/` or `~/.hermes/` for the default.
-A copy under `hermes-vm/` is a dated snapshot for review or recovery.
+The operator maintains host infrastructure, the reviewer image, all four plugins and the shared reader skill baseline in `hermes-vm/`.
+The plugins are Hal’s daily tools and email adapter, the reader broker and the reviewer tooling request.
+Treat copies of agent-owned material, including persona excerpts, as dated snapshots for review or recovery.
 Use `git log -1 --format=%cs -- <path>` for the repository revision date and the capture record for the observation date.
 A commit date alone cannot prove when a live file was copied.
 Check the live owner and preserve newer work before proposing a restore.

@@ -12,8 +12,8 @@ There is no update timer or update-estate step.
 
 Profiles own their live instructions, scripts, skills, jobs and state.
 The default home is `~/.hermes/`. For a named profile use `~/.hermes/profiles/<profile>/`.
-The operator maintains host infrastructure and [two Hal plugins](hal-daily-check.md#files-and-ownership) in git.
-Read [the ownership rules](agent-teams.md#documentation-rules) before recovery.
+Check [which components the operator maintains](agent-teams.md#documentation-rules) before recovery.
+Never overwrite a live persona with a repository snapshot or excerpt.
 Use the [Hermes backup](homelab.md#hermes-vm-backup-and-restore) to recover profile data.
 
 **Separate host maintenance from profile work.**
