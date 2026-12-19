@@ -54,13 +54,14 @@ kubernetes_config/
 ├── renovate.json             # scoped to both clusters; floating channels excluded, alpine/k8s pinned
 ├── secrets-to-rotate.md      # honesty box for disclosed secret values (identifiers only)
 ├── docs/                     # operational documentation (docs/superpowers/ is gitignored)
-├── .github/workflows/        # signed PR image builds: InfluxDB MCP and reviewer sandbox
+├── .github/workflows/        # signed PR image builds: InfluxDB MCP, Ente export and reviewer sandbox
 ├── homelab/                  # Talos homelab cluster
 │   ├── kustomization.yaml    # top-level: bootstrap + secrets + workloads + backup + health + hindsight
 │   ├── talos/                # Omni ConfigPatches resources (applied via `make apply-talos`)
 │   ├── bootstrap/            # platform: namespaces (with PSA labels), local-path, NFS CSI, cert-manager, traefik, keel, cloudflared
 │   ├── workloads/            # application workloads (one file per service, --- separated, no ns override)
 │   ├── secrets/              # Secret manifests with ${VAR} envsubst placeholders
+│   ├── ente-image/           # Ente CLI and Kopia image inputs and tests
 │   ├── health/               # health-data pipeline (floating except the alpine/k8s backup toolbox)
 │   │   ├── scripts/          # job scripts as real files + their tests; mounted via configMapGenerator
 │   │   └── mcp/              # build inputs for the InfluxDB MCP image (Dockerfile, pinned package, lockfile, --import hook)
@@ -197,9 +198,12 @@ The rules that must not be broken:
       gh pr view <n> --repo mnbf9rca/kubernetes_config --json statusCheckRollup
 
   A `PENDING` or failing check means the pull request is not this session's work: leave it open and say so at the close.
-  This repository runs two image workflows. `.github/workflows/influxdb-mcp-image.yml`: on a pull request it builds the InfluxDB MCP image from `homelab/health/mcp/`, asserts the added tool is registered, and pushes and signs it as `sha-<head sha>`; the merge then verifies that signature and promotes the same digest to `stable`.
+  This repository runs three image workflows. `.github/workflows/influxdb-mcp-image.yml`: on a pull request it builds the InfluxDB MCP image from `homelab/health/mcp/`, asserts the added tool is registered, and pushes and signs it as `sha-<head sha>`; the merge then verifies that signature and promotes the same digest to `stable`.
   So a pull request touching those inputs carries three checks — `changes`, `lint` and `build` — and they are the whole of that change's review.
   Renovate's own build-inputs pull requests **automerge** once those three and the stability wait have passed, so nobody normally sees one; what a failed automerge leaves behind is an open Renovate pull request with a red check, and that is the thing to read.
+  `.github/workflows/ente-export-image.yml` reports `ente-changes` and `ente-build` on every PR and tests the Ente CLI and Kopia runner when inputs change.
+  Renovate automerges the Ente CLI and other Ente image inputs after green checks and the routine three-day wait.
+  On merge, `ente-promote` verifies the signed PR digest and tags it `latest` for the next CronJob run.
   `.github/workflows/hermes-security-reviewer-image.yml` builds and tests the reviewer sandbox as UID/GID 1000 in a login shell, signs its PR digest and promotes that same digest when the pull request merges. Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once those three checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`. Delivery and rollback: `docs/operations/hermes-vm.md#security-reviewer-sandbox-image`. Other PRs still report the changes/lint checks; image builds skip when their inputs are unchanged. Read every reported check before merge.
   Deploy-then-merge does not override this — a pull request can be applied and healthy and still be too young to merge.
 - **Concurrent deployed-but-unmerged branches are last-apply-wins on shared files.**
@@ -367,7 +371,7 @@ The rules that must not be broken:
   The liveness check is read-only; sandbox refresh derives each profile image and removes only idle stale containers. The worker-only security_reviewer uses its own signed derived image, staged community skills and scoped tooling-request plugin; operation and owed HAL report bind are documented in `docs/operations/hermes-vm.md#security-reviewer-operation`.
   **Nothing mechanical guards runbook prose**, which is why its disclosure rules are written into the steps they govern rather than referenced.
   The files that remain under `hermes-vm/` are not rendered by kustomize, so `make check-script-lint` cannot see them — `make check-vm-scripts` is their guard, and it is `shellcheck -s sh` over every `*.sh` under `hermes-vm/scripts/` (the daily alive check; since 2026-08-29 the weekly docker-sandbox refresh; and since 2026-08-31 `hermes-profile-docker-setup.sh`, which is run by hand per new profile and is on no schedule) plus `scripts/check-ping-bodies.py hermes-vm`.
-  It runs in **no** preflight. The two image workflows cover MCP and reviewer-image inputs, not this VM-script guard, so run it manually: it is step 1 of the install procedure in `docs/operations/hermes-vm.md`.
+  It runs in **no** preflight. The three image workflows cover MCP, Ente and reviewer-image inputs, not this VM-script guard, so run it manually: it is step 1 of the install procedure in `docs/operations/hermes-vm.md`.
   The same target also checks `nut-pi/scripts/`, including the `hc-mail` routing test.
   Run it by hand after touching machine scripts, and before copying them to their host.
 - **A new InfluxDB bucket in the `health` namespace means three edits, not one:** create it (a `make health-influx-*-bootstrap` target), add it to the explicit `for B in ...` list in `homelab/health/scripts/influx-export-lp.sh`, **and** raise `LP_EXPECTED` in `homelab/health/scripts/influx-backup.sh`, which is the denominator of the `buckets=n/m` the heartbeat carries.

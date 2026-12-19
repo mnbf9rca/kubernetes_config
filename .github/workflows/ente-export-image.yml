@@ -1,0 +1,145 @@
+name: ente-export image
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  ente-changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ente: ${{ steps.filter.outputs.ente }}
+    steps:
+      - name: Decide whether the image inputs changed
+        id: filter
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          echo "changed files:"
+          printf '%s\n' "$files"
+          if printf '%s\n' "$files" \
+             | grep -E '^(homelab/ente-image/|\.github/workflows/ente-export-image\.yml$)' \
+             > /dev/null; then
+            echo "ente=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ente=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  ente-build:
+    needs: [ente-changes]
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: No image inputs changed
+        if: needs.ente-changes.outputs.ente != 'true'
+        run: echo 'No Ente image inputs changed.'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.ente-changes.outputs.ente == 'true'
+
+      - name: Name the image after the head commit
+        if: needs.ente-changes.outputs.ente == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "IMAGE=ghcr.io/mnbf9rca/ente-export:sha-${HEAD_SHA:0:12}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: needs.ente-changes.outputs.ente == 'true'
+
+      - name: Build
+        if: needs.ente-changes.outputs.ente == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: homelab/ente-image
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+
+      - name: Test binaries, runner failure paths and two local snapshots without network
+        if: needs.ente-changes.outputs.ente == 'true'
+        run: |
+          docker run --rm --network none --entrypoint /bin/sh \
+            -v "$PWD/homelab/ente-image:/tests:ro" "$IMAGE" /tests/test.sh image
+
+      - name: Log in to GHCR
+        if: needs.ente-changes.outputs.ente == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cosign
+        if: needs.ente-changes.outputs.ente == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Push and sign
+        if: needs.ente-changes.outputs.ente == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE"
+          cosign sign --yes "$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+
+  ente-promote:
+    needs: [ente-changes]
+    if: github.event.action == 'closed' && github.event.pull_request.merged == true && needs.ente-changes.outputs.ente == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: promote-ente-export-latest
+      cancel-in-progress: false
+    steps:
+      - name: Name the image after the merged head commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "IMAGE=ghcr.io/mnbf9rca/ente-export:sha-${HEAD_SHA:0:12}" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Verify the signature before promoting it
+        run: |
+          set -euo pipefail
+          D=$(crane digest "$IMAGE") || D=""
+          if [ -z "$D" ] || ! cosign verify \
+            --certificate-identity-regexp '^https://github\.com/mnbf9rca/kubernetes_config/\.github/workflows/ente-export-image\.yml@refs/pull/[0-9]+/merge$' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${IMAGE%:*}@$D"; then
+            echo "no verifiable signature for $IMAGE"
+            echo "This workflow never builds outside a pull request. A fork's pull request cannot push or sign, so its changes must be re-opened as a pull request from a branch inside this repository; otherwise re-run the pull request's build and merge again."
+            exit 1
+          fi
+          echo "DIGEST_REF=${IMAGE%:*}@$D" >> "$GITHUB_ENV"
+
+      - name: Point latest at that digest
+        run: |
+          set -euo pipefail
+          crane tag "$DIGEST_REF" latest
