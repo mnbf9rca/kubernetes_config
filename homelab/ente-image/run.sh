@@ -44,10 +44,13 @@ case "$1" in
             --cache-directory="$KOPIA_CACHE_DIRECTORY" --no-check-for-updates --no-persist-credentials
         stage=snapshot
         snapshot=$(kopia snapshot create "$photos" --json --fail-fast)
-        id=$(printf '%s\n' "$snapshot" | jq -er '
-            select((.incomplete // "") == "" and .stats.errorCount == 0
-                and .stats.ignoredErrorCount == 0 and .stats.fileCount > 0)
-            | .id | select(type == "string" and test("^[0-9a-f]+$"))')
+        id=$(printf '%s\n' "$snapshot" | jq -er '.id | select(type == "string" and test("^[0-9a-f]+$"))')
+        # Only list includes ignored errors. A previous successful point cannot certify this run.
+        latest=$(kopia snapshot list "$photos" --json --show-identical --max-results=1)
+        printf '%s\n' "$latest" | jq -e --arg id "$id" '
+            .[0] | .id == $id and (.incomplete // "") == ""
+            and .stats.errorCount == 0 and .stats.ignoredErrorCount == 0
+            and .rootEntry.summ.files > 1' >/dev/null
         stage=verify
         kopia snapshot verify "$id"
         stage=maintenance

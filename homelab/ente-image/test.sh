@@ -8,6 +8,7 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 export POOL_ROOT="$work" KUMA_TOKEN=fixture ENTE_CLI_HOME="$work"/state ENTE_CLI_VAULT_KEY=fixture
 export KOPIA_CONFIG_PATH="$work"/config KOPIA_CACHE_DIRECTORY="$work"/cache KOPIA_PASSWORD=fixture
+export KOPIA_LOG_DIR="$work/logs"
 export S3_BUCKET=ci S3_ENDPOINT=localhost S3_REGION=ci
 mkdir photos bin
 echo ente-export > .ente-export
@@ -35,7 +36,11 @@ case "$1 $2" in
     "snapshot create")
         [ "$CASE" != missing ] || exit 0
         if [ "$CASE" = real ]; then exec "$REAL_KOPIA" "$@"; fi
-        echo '{"id":"abc","stats":{"fileCount":2,"errorCount":0,"ignoredErrorCount":0}}' ;;
+        echo '{"id":"abc"}' ;;
+    "snapshot list")
+        if [ "$CASE" = real ]; then exec "$REAL_KOPIA" "$@"; fi
+        echo '[{"id":"abc","rootEntry":{"summ":{"files":2}},"stats":{"errorCount":0,"ignoredErrorCount":0}}]' |
+            jq 'if env.CASE == "stale" then .[0].id="def" elif env.CASE == "ignored" then .[0].stats.ignoredErrorCount=1 else . end' ;;
     "snapshot verify") [ "$CASE" != verify ] || exit 1
         if [ "$CASE" = real ]; then exec "$REAL_KOPIA" "$@"; fi ;;
     "maintenance run") [ "$CASE" != maintenance ] || exit 1
@@ -50,10 +55,12 @@ if [ "${1:-}" = image ]; then
     ente photos export --help | grep -F -- '--adopt'
     ente account login --help | grep -F -- '--app'
     export ENTE_CLI_VAULT_KEY=fixture
+fi
+if [ "$#" -gt 0 ]; then
     kopia --version
     REAL_KOPIA=$(command -v kopia)
     export REAL_KOPIA
-    kopia repository create filesystem --path="$work/repo" --no-persist-credentials
+    kopia repository create filesystem --no-check-for-updates --path="$work/repo" --no-persist-credentials
     kopia policy set --global --ignore-identical-snapshots=false
 fi
 export PATH="$work/bin:$PATH"
@@ -73,10 +80,12 @@ check_run login export down
 check_run partial export down
 check_run good export silent
 check_run missing backup down
+check_run stale backup down
+check_run ignored backup down
 check_run verify backup down
 check_run maintenance backup down
 check_run good backup up
-if [ "${1:-}" = image ]; then
+if [ "${1:-}" != "" ]; then
     check_run real backup up
     check_run real backup up
 fi
