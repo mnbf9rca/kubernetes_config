@@ -17,8 +17,9 @@ Targets that need secrets are split in two: a **public target** that runs the pr
 
 Because the token itself lives in the shell environment once direnv has exported it, `op run` — and so every build, diff and apply target — works from **any directory in that shell, git worktrees included**.
 There is no need to avoid worktrees for work that needs `op` (operator ruling, 2026-08-27).
-direnv keys its allow record on path *and* content, though, so a fresh worktree's committed `.envrc` starts unallowed: if direnv reports `.envrc is blocked` on entering one, run `direnv allow` there once.
-After creating a worktree for an agent, run `scripts/reauth.sh` from the main checkout to authorize it before opening the agent's tab.
+direnv keys its allow record on path *and* content, though, so a fresh worktree's committed `.envrc` starts unallowed.
+After creating a worktree, run `scripts/reauth.sh` with no arguments from the main checkout, before opening the agent's tab.
+The script runs `direnv allow` on every registered worktree whose `.envrc` is byte-identical to the main checkout's, refuses one that differs, and then proves a non-interactive shell in each worktree gets the token.
 Non-interactive shells such as Codex's `zsh -lc` have no direnv hook: they must inherit `OP_SERVICE_ACCOUNT_TOKEN` when the agent starts and run `scripts/reauth.sh --seat`.
 If the token is absent, stop and restart the agent from a shell where direnv has loaded; re-evaluating `.envrc` per command can trigger 1Password desktop prompts without fixing the agent's environment.
 

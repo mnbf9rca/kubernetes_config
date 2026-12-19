@@ -557,13 +557,12 @@ After that they split three ways:
 
 - **`influx-backup` and `hermes-pull`** each have one variable-length token, `error=`, holding a `fatal` message.
   It goes last, so a long one costs the counters nothing.
-- **`update-watch`** protects the fixed `next=` action after `verdict=` and `run_epoch=`.
-  The optional lookup-failure count and HTTP status follow; any truncation drops whole tokens from the tail.
+- **`update-watch`** emits `verdict=`, `run_epoch=` and then `next=`, a fixed literal chosen by the verdict, so the action survives the cut.
+  The optional `lookup_failures=` and `http=` counters follow.
+  `kuma_msg()` in `homelab/ops/scripts/update-watch.py` trims an over-long message back to the last whole token, so truncation drops whole tokens from the tail and never leaves half a `key=value`.
 - **`ingest-freshness`, both hindsight jobs, `cloudflare-analytics` and both `keel-fresh` jobs** emit nothing of variable length at all, so the question does not arise for them.
 
 Read that as one rule with three outcomes rather than three rules.
-`AGENTS.md` carried a different account of `update-watch` until December 19, 2026: that the tokens it sacrifices are its two fixed-width threshold literals, and that its variable-length token is the `next=` action, protected in third place.
-Read the runner before relying on either account.
 Either kind of message travels with the alert to every notification transport its destination has configured, a list nobody has enumerated on either side.
 
 Everything that used to be a body line is now printed to the pod log as well — the shell runners as a `detail:` line from the exit trap, the Python jobs as a `heartbeat message (full):` block — so nothing was lost, it moved.

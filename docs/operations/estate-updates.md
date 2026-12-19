@@ -25,7 +25,7 @@ Meilisearch is rebuildable and follows `v1` with `MEILI_UPGRADE_DB=true` permane
 Renovate retains its three-day stability wait and the MCP build-input automerge.
 The existing 45-day infrastructure heartbeat period does not match the few-times-yearly session cadence; its configuration remains unchanged.
 
-**The repository builds two images in separate workflows.**
+**The repository builds three images in separate workflows.**
 The InfluxDB MCP workflow builds `ghcr.io/mnbf9rca/influxdb-mcp-server` from `homelab/health/mcp/`.
 The Deployment follows its floating `stable` tag under Keel.
 Renovate groups the `node` base image, pinned `influxdb-mcp-server` package and corresponding lockfile as **influxdb-mcp build inputs**.
@@ -41,6 +41,11 @@ Its PR build tests and signs the candidate; `sandbox-promote` verifies and promo
 The reviewer profile follows `stable`, and the VM's weekly refresh pulls it and replaces only idle stale-image containers.
 It needs no cluster manifest apply.
 Its build inputs retain the seven-day stability wait; delivery and rollback are in [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
+
+The third workflow builds `ghcr.io/mnbf9rca/ente-export` from `homelab/ente-image/`.
+Its PR build tests the Ente CLI and Kopia runner and signs the candidate; `ente-promote` verifies that signature after merge and tags the same digest `latest`.
+The next CronJob run pulls it, so it needs no cluster manifest apply.
+Renovate automerges its inputs after green checks and the routine three-day wait.
 
 The InfluxDB MCP build-input group automerges after its three required checks and the three-day `minimumReleaseAge` wait pass.
 An open Renovate pull request with a failed check therefore needs attention.
@@ -61,7 +66,7 @@ gh pr view <n> --repo mnbf9rca/kubernetes_config --json statusCheckRollup
 A `PENDING` or failing check means the pull request is not this session's work: leave it open and say so at the close.
 Deploy-then-merge does not override this — a pull request can be applied and healthy and still be too young to merge.
 
-This repository runs three image workflows.
+Each of the three image workflows under [Update ownership](#update-ownership) reports its own checks.
 
 `.github/workflows/influxdb-mcp-image.yml`: on a pull request it builds the InfluxDB MCP image from `homelab/health/mcp/`, asserts the added tool is registered, and pushes and signs it as `sha-<head sha>`; the merge then verifies that signature and promotes the same digest to `stable`.
 So a pull request touching those inputs carries three checks — `changes`, `lint` and `build` — and they are the whole of that change's review.
@@ -69,7 +74,7 @@ Renovate's own build-inputs pull requests **automerge** once those three and the
 
 `.github/workflows/ente-export-image.yml` reports `ente-changes` and `ente-build` on every PR and tests the Ente CLI and Kopia runner when inputs change.
 Renovate automerges the Ente CLI and other Ente image inputs after green checks and the routine three-day wait.
-On merge, `ente-promote` verifies the signed PR digest and tags it `latest` for the next CronJob run.
+On merge, `ente-promote` runs.
 
 `.github/workflows/hermes-security-reviewer-image.yml` builds and tests the reviewer sandbox as UID/GID 1000 in a login shell, signs its PR digest and promotes that same digest when the pull request merges.
 Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once those three checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`.

@@ -514,8 +514,7 @@ The four apt files and `/etc/hermes/config.yaml` sit outside the zip, and they a
 make check-vm-scripts
 ```
 
-This VM-script guard runs in no preflight or schedule. The two image workflows cover InfluxDB MCP and reviewer-image inputs; neither runs this guard for installed VM scripts.
-`AGENTS.md` counted three image workflows on December 19, 2026 — MCP, Ente and reviewer-image inputs — and none of them runs this guard either.
+This VM-script guard runs in no preflight or schedule. The three image workflows cover InfluxDB MCP, Ente export and reviewer-image inputs; none of them runs this guard for installed VM scripts.
 Run this guard before installing repository-owned VM scripts.
 The files under `hermes-vm/` are not rendered by kustomize, so `make check-script-lint` cannot see them: `make check-vm-scripts` is their guard, and it is `shellcheck -s sh` over every `*.sh` under `hermes-vm/scripts/` plus `scripts/check-ping-bodies.py hermes-vm`.
 The scripts it covers are the daily alive check; since 2026-08-29 the weekly docker-sandbox refresh; and since 2026-08-31 `hermes-profile-docker-setup.sh`, which is run by hand per new profile and is on no schedule.
