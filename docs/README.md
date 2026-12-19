@@ -59,12 +59,12 @@ kubernetes_config/
 │   │   └── scripts/          # nightly pg_dump + the hourly canary; mounted via configMapGenerator
 │   └── backup/               # restic init Job + nightly CronJob (hostPath /var/mnt/ssd/local-path-provisioner)
 ├── vps/                      # Hetzner Talos cluster, same sub-layout (bootstrap/secrets/workloads/backup/ops/talos)
-├── hermes-vm/                # operator infrastructure and dated profile snapshots
-│   ├── scripts/              # host utilities and agent script snapshots
+├── hermes-vm/                # operator infrastructure and reviewed profile components
+│   ├── scripts/              # host utilities and their tests
 │   ├── etc/                  # unattended-upgrades config + the two apt timer drop-ins + the managed-scope hermes config (/etc/hermes/config.yaml)
-│   ├── plugins/              # plugin snapshots for review and recovery
-│   ├── profiles/             # dated copies of profile material
-│   └── skills/               # snapshots of promoted skills
+│   ├── plugins/              # reviewer, reader and operator-maintained Hal plugins
+│   ├── profiles/             # reviewer and reader personas, emh guidance
+│   └── skills/               # shared reader skill baseline
 ├── nut-pi/                   # canonical NUT Pi configuration; secrets resolved from its own .env.tpl
 │   ├── etc/                  # NUT configuration, update/report/reboot policy and the two apt timer drop-ins
 │   └── scripts/              # hc-mail sendmail replacement and its routing test

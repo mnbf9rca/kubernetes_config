@@ -12,7 +12,7 @@ Everything else about the VM, including stable application updates, is in [herme
 ## Where to inspect the reader
 
 As `hermes` on the VM inspect the live profile at `~/.hermes/profiles/safer_web_reader/`, including its persona and profile-local plugins.
-The [broker snapshot](../../hermes-vm/plugins/safer-reader-broker/) records a repository revision dated 2026-12-12.
+The operator maintains the [broker source](../../hermes-vm/plugins/safer-reader-broker/) in this repository.
 It cannot establish what a dispatched worker can do.
 Use `hermes kanban --board <board> list` and the selected task log under `~/.hermes/kanban/boards/<board>/logs/`.
 Select the actual requesting board, including `hal` for [house-check work](hal-daily-check.md).
@@ -139,7 +139,10 @@ If the `untrusted-web-content-analysis` skill is available, check its requester 
 
 Check the selected profile’s skill view to find the effective source. Inspect local and shared paths only as needed. A copy under `skills/.archive/` is historical. Preserve that distinction during recovery and never promote archived copies just because a snapshot exists.
 Local overrides may intentionally differ. Preserve each copy with its own references during a restore.
-An untracked shared library can be lost to `git clean -fdx`. Include it in stopped-state recovery.
+The nightly archive excludes the Hermes application checkout.
+Use the [shared skill baseline](../../hermes-vm/skills/security/untrusted-web-content-analysis/) to recover a lost shared library there.
+Keep its two references together with the skill.
+Restore Hal’s own variant from the [profile backup](homelab.md#hermes-vm-backup-and-restore).
 
 ### What a requester sees when a run goes wrong
 
