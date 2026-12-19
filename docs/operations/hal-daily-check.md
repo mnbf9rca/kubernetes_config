@@ -89,7 +89,7 @@ The native concurrent-create race is accepted: it can cost one duplicate card.
 
 Hal connects to Home Assistant’s native MCP server at `https://homeassistant.cynexia.net/api/mcp`, including Spook’s tools.
 Keep the server name `HA-MCP` exactly as written because the write hook matches it case-sensitively.
-Hermes resolves the [shared bearer token](hermes-vm.md#hals-home-assistant-connection) at runtime.
+That address is not a secret; the credential is the [shared bearer token](hermes-vm.md#hals-home-assistant-connection), which Hermes resolves at runtime.
 Hal uses native HA-MCP writes on explicit authenticated email replies and for updates on its standing allowlist under each entry's conditions.
 The usual install, reload and restart services are examples, not a whitelist.
 The persona's standing allowlist permission applies inside every daily update-assessment card despite its read-only text; no host policy classifies installs as authorized.

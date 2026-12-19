@@ -1250,8 +1250,17 @@ The morning script collects facts and sends without an agent; later native cards
 ### Hal’s Home Assistant connection
 
 On 15 December 2026, Hal’s `HA-MCP` entry switched to the native Home Assistant endpoint with Spook.
+The endpoint is `https://homeassistant.cynexia.net/api/mcp`.
+**That URL is not a secret and may be written plainly.**
+The credential is the bearer token, which is a secret and is referenced only by its `op://` path.
 In Hal’s `config.yaml`, `secrets.onepassword.env` maps `HAL_HA_MCP_TOKEN` to `op://hermes/homeassistant/token`.
 Hermes substitutes that variable into the MCP bearer header at runtime.
+
+The Home Assistant MCP add-on that Hal used before is retired.
+Its URL embedded an access key, so the URL itself was a secret and was held in `HAL_HA_MCP_URL`; that key died with the add-on.
+`HAL_HA_MCP_URL` therefore no longer names a secret: do not protect, log or rotate the address as one.
+The repository snapshots `hermes-vm/scripts/hal-reply-actions.py` and `hermes-vm/scripts/hal-daily-check/test_hal_reply_actions.py` still read `HAL_HA_MCP_URL` from Hal's secret scope and send no bearer header.
+Hal owns its live scripts, so read the live copy before relying on a saved timed restart.
 The morning runner resolves the same `hermes` account token separately as `HAL_DAILY_RUNNER_HASS_TOKEN` in a private mapping.
 Hal’s stdio MCP servers inherit the profile secret map, so the mail server process also holds the Home Assistant admin token.
 Hal’s 1Password cache retains resolved values on disk with a 300-second reuse window.
