@@ -10,11 +10,11 @@ This page covers that machinery — how to read it, how to install it — and th
 Update core, its bundled dashboard, gateway Webapp and plugins together using [Application updates](#application-updates).
 There is no update timer or update-estate step.
 
-Profiles own their live instructions, scripts, skills, plugins, jobs and state.
+Profiles own their live instructions, scripts, skills, jobs and state.
 The default home is `~/.hermes/`. For a named profile use `~/.hermes/profiles/<profile>/`.
-The operator maintains host infrastructure in git. Agent-owned files in the same tree are dated snapshots.
-For example, the [Hal reply script](../../hermes-vm/scripts/hal-reply-actions.py) records the 2026-10-24 revision.
-Read [the ownership rules](agent-teams.md#documentation-rules) before recovery. Never reinstall a profile from these examples over newer work.
+The operator maintains host infrastructure and [two Hal plugins](hal-daily-check.md#files-and-ownership) in git.
+Read [the ownership rules](agent-teams.md#documentation-rules) before recovery.
+Use the [Hermes backup](homelab.md#hermes-vm-backup-and-restore) to recover profile data.
 
 **Separate host maintenance from profile work.**
 Check `systemctl --user list-timers --all` as hermes and `~/.local/bin/hermes -p <profile> cron list` before maintenance.
@@ -370,10 +370,12 @@ make check-vm-scripts
 
 This VM-script guard runs in no preflight or schedule. The three image workflows cover InfluxDB MCP, Ente export and reviewer-image inputs; none of them runs this guard for installed VM scripts.
 Run this guard before installing repository-owned VM scripts.
-The files under `hermes-vm/` are not rendered by kustomize, so `make check-script-lint` cannot see them: `make check-vm-scripts` is their guard, and for this VM it is `shellcheck -s sh` over every `*.sh` under `hermes-vm/scripts/`, `scripts/check-ping-bodies.py hermes-vm` and the alive-check test `hermes-vm/scripts/test_hermes_app_alive.py`.
-For coverage inspect the paths in `make check-vm-scripts`. Passing checks validate repository files only.
-The same target also checks `nut-pi/scripts/`, including the `hc-mail` routing test.
-Run it by hand after touching machine scripts, and before copying them to their host.
+Kustomize does not render these files.
+For Hermes, `make check-vm-scripts` runs ShellCheck on `hermes-vm/scripts/*.sh`, scans `hermes-vm` for heartbeat disclosures and runs the alive-check test.
+The scanner requires the alive and refresh scripts and only checks recognised reporting calls.
+It cannot validate Hal’s private heartbeat sender.
+The same target checks the NUT Pi scripts and mail routing.
+Run the [plugin tests](hal-daily-check.md#preview-and-trial) separately.
 
 ### 2. Install the daily check's script
 
@@ -1013,7 +1015,7 @@ Core mounts that directory read-only at `/root/.hermes/attachments`. No shared i
 |---|---|
 | `<workspace>:/workspace` | The sandbox's working directory, matching `terminal.cwd` |
 | `<workspace>:<workspace>` | Only for approved profiles that require an absolute host path |
-| HAL only: `<scripts>:<scripts>:rw` | Shared script directory at `/home/hermes/.hermes/profiles/hal/scripts/`; the live daily runner is Hal-owned; the repository holds a snapshot |
+| HAL only: `<scripts>:<scripts>:rw` | Shared script directory at `/home/hermes/.hermes/profiles/hal/scripts/`, owned by Hal |
 | HAL only: `<spillover>:<spillover>:ro` | Oversized tool results at `/home/hermes/.hermes/profiles/hal/cache/spillover/`, readable at the host path returned to the worker |
 
 The setup helper adds only the workspace at `/workspace` in ordinary mode.
@@ -1047,8 +1049,8 @@ The scheduler runs them as plain host subprocesses (`subprocess.Popen` in `cron/
 Find Hal’s jobs in `~/.local/bin/hermes -p hal cron list`. Check the entry point and delivery target in that profile, especially after retiring a browser or restoring a schedule.
 
 Hal’s script directory is `/home/hermes/.hermes/profiles/hal/scripts/`.
-It contains the installed repository files and can also contain legacy agent-authored scripts.
-Its config adds one writable identity bind:
+Hal maintains its contents.
+Use this writable identity bind for Hal only.
 
 ```yaml
 terminal:
@@ -1105,7 +1107,7 @@ Before removal, an empty native watch list limited unsolicited HA event turns.
 A nested `platforms.homeassistant.enabled: false` alone did not hold when `HASS_TOKEN` could re-enable the adapter.
 Those historical settings are not the current restriction; restoring that plugin or token would reopen the gap.
 Current reply-action scope is described in [Home Assistant access and mounts](hal-daily-check.md#home-assistant-access-and-mounts).
-Code rollback applies [targeted inverse hunks from the change's diff](hal-daily-check.md#code-rollback).
+Follow the [targeted rollback procedure](hal-daily-check.md#code-rollback).
 
 ### `hermes` CLI spellings
 

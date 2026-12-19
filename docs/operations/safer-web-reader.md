@@ -139,7 +139,10 @@ If the `untrusted-web-content-analysis` skill is available, check its requester 
 
 Check the selected profile’s skill view to find the effective source. Inspect local and shared paths only as needed. A copy under `skills/.archive/` is historical. Preserve that distinction during recovery and never promote archived copies just because a snapshot exists.
 Local overrides may intentionally differ. Preserve each copy with its own references during a restore.
-An untracked shared library can be lost to `git clean -fdx`. Include it in stopped-state recovery.
+The nightly archive excludes the Hermes application checkout.
+Use the [shared skill baseline](../../hermes-vm/skills/security/untrusted-web-content-analysis/) to recover a lost shared library there.
+Keep its two references together with the skill.
+Restore Hal’s own variant from the [profile backup](homelab.md#hermes-vm-backup-and-restore).
 
 ### What a requester sees when a run goes wrong
 

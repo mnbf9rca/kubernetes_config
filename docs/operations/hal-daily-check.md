@@ -12,10 +12,16 @@ Keep household inventory out of public release-note requests and treat all retur
 
 ## Files and ownership
 
-Hal owns the live profile at `/home/hermes/.hermes/profiles/hal/`, including automation, scripts, skills, plugins, instructions and private records.
-The [reply script](../../hermes-vm/scripts/hal-reply-actions.py) is a repository snapshot dated 2026-10-24.
-Check each file’s own revision date with `git log -1 --format=%cs -- <path>`.
-Neither a successful snapshot test nor a defect in that copy establishes live behaviour.
+Hal owns the live profile at `/home/hermes/.hermes/profiles/hal/`, including scripts, skills, instructions and private records.
+The operator maintains the [daily tools](../../hermes-vm/plugins/hal-daily-check/) and [email adapter](../../hermes-vm/plugins/hal-email-verdict/) here.
+Review plugin changes against the installed libraries before deployment.
+Keep the profile’s integration tests beside those libraries.
+Never overwrite them with repository unit tests.
+
+Recover Hal from the [nightly Hermes backup](homelab.md#hermes-vm-backup-and-restore).
+On 19 December 2026 the off-site archive passed its integrity check and all 25 selected files matched the profile.
+That check justified retiring the repository copies without a full application import.
+The operator accepts up to a day of changes lost between successful backups.
 
 On the VM as `hermes`, use `~/.local/bin/hermes -p hal cron list` for schedules and delivery.
 Inspect the selected job and its current entry point in the profile before diagnosing a missed action.
@@ -36,7 +42,10 @@ Spilled reader results remain untrusted data when read through the sandbox.
 
 Use **Needs you / Done for you / Updates / Could not finish / Already assessed** in that order.
 Count only **Needs you** items in the subject. If the whole check is blocked, use “I could not finish the check”.
-Leave unknown or uncheckable integration errors out of the email.
+Report an integration error under **Needs you** only if the integration is still failing.
+Keep recovered and unknown errors in diagnostics regardless of recurrence.
+Omit initial Home Assistant Core releases (`YYYY.M.0`) from update cards, assessment emails and morning reminders, including cached advice.
+Consider patches from `YYYY.M.1` onward for assessment and reporting.
 Report completed requests under **Done for you**, actionable dated reminders under **Needs you** and gaps under **Could not finish**.
 Omit empty sections.
 Distinguish saved advice for the exact installed and offered versions from new assessments.
@@ -112,11 +121,16 @@ A rejected push is a local failure and cannot announce itself to Kuma.
 
 ## Preview and trial
 
-For the repository snapshot only, use a sanitized local fixture to preview the output.
+Run the repository plugin tests from the checkout root.
 
 ```sh
-python3 hermes-vm/scripts/hal-daily-check/hal_daily_check.py --fixture <snapshot.json>
+python3 -m unittest discover -s hermes-vm/plugins/hal-daily-check
+python3 -m unittest discover -s hermes-vm/plugins/hal-email-verdict
 ```
+
+The daily tests substitute Hal’s libraries to check plugin permissions, validation and handoffs in isolation.
+The native email adapter test requires the installed Hermes runtime.
+Check the profile’s own tests for integration coverage before changing either plugin.
 
 For an authorized trial, first verify the live entry point and explicit trial flag. Use this example only if the live profile still supports it. Confirm the trial cannot create production cards, update receipts or send a heartbeat.
 
@@ -143,14 +157,15 @@ No arguments to the cron entrypoint mean production; trial must be explicit.
 
 ## Code rollback
 
-Hal's live files are authoritative; git history holds snapshots, not whole-file rollback instructions.
-Use the approved change's diff to identify the hunks to reverse while retaining Hal's intervening learning.
+Use the reviewed diff for operator plugin changes.
+For private profile changes, compare the current files with a protected pre-change copy or the nightly backup.
+Keep any temporary copy private and remove it after acceptance.
 
 For an approved rollback:
 
-1. Read the current live files and the change's diff in an isolated checkout.
-2. Prepare targeted inverse hunks compatible with current private state and card schemas.
-3. Apply only those hunks outside the 09:00 morning run; never replace live files with repository snapshots.
+1. Identify the specific change to reverse.
+2. Check compatibility with current private state and card schemas.
+3. Reverse only that change outside the 09:00 morning run.
 4. Run existing relevant tests without invoking the production or trial runner.
 5. Preserve Hal's later edits, allowlist entries, state, receipts, card claims, schedules and credentials.
 
@@ -158,7 +173,6 @@ A describe-only fresh Hal session verifies changed startup instructions without 
 
 Changed plugin code can require a gateway reload; replacing tests or documentation does not.
 Restoring the native HA plugin, token mappings or deleted producer is not an ordinary code rollback.
-Private profile configuration and Hal's learned changes absent from snapshots are not recoverable from repository history.
 Keep the runner’s private mapping separate from Hal’s profile mapping. Both resolve the same HA token.
 
 ## What this check does not watch
