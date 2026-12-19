@@ -37,8 +37,8 @@ Install the toolchain, then assert it:
 
 ```bash
 brew install siderolabs/tap/omnictl talosctl kubectl kustomize jq direnv gettext \
-  shellcheck 1password-cli
-make check-tools     # kubectl kustomize envsubst op direnv talosctl omnictl jq shellcheck
+  shellcheck actionlint 1password-cli
+make check-tools     # kubectl kustomize envsubst op direnv talosctl omnictl jq shellcheck actionlint
 ```
 
 `envsubst` ships in the `gettext` keg and may need `brew link --force gettext` on a fresh Mac.

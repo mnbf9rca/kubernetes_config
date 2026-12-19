@@ -30,8 +30,8 @@ Boot disks arrive in the same state — see "Adding a control-plane node" at the
 ### Image updates and keel
 
 The manifests select `ghcr.io/keel-hq/keel:latest` with the full keel annotation set for self-updates every six hours.
-The four SQLite snapshot sidecars select `alpine:latest`.
-Umami's PostgreSQL container and dump sidecar select `postgres:16-alpine`, keeping automatic updates within PostgreSQL 16.
+The four SQLite snapshot sidecars select `library/alpine:latest`.
+Umami's PostgreSQL container and dump sidecar select `library/postgres:16-alpine`, keeping automatic updates within PostgreSQL 16.
 Each moved runtime uses `imagePullPolicy: Always`.
 
 Meilisearch selects `getmeili/meilisearch:v1` with `MEILI_UPGRADE_DB=true` permanently enabled.
@@ -44,8 +44,7 @@ The local-path-provisioner image remains part of its pinned remote bundle.
 Renovate continues proposing its `?ref=` base update; it does not edit the upstream image field directly.
 Review that bundle during the Kubernetes step of `/update-estate`.
 
-Its RBAC was trimmed on August 26, 2026 (PR #68): no `secrets` rule, no `pods/portforward`.
-Verify keel's permissions with a SelfSubjectAccessReview issued with keel's own ServiceAccount token from inside the cluster — `kubectl auth can-i --as=` is meaningless through the Omni proxy, which ignores impersonation and answers as the caller.
+keel's RBAC is trimmed here as on the homelab; the detail and how to verify its permissions are in [homelab.md](homelab.md#keel).
 
 ## SSH on the separate Ubuntu VM
 
@@ -185,7 +184,7 @@ kubectl --context cynexia-vps -n kube-system get ds kube-flannel \
 | karakeep (+ meilisearch) | `keep.cynexia.com` | sqlite |
 | homelab-proxy | none — ClusterIP only | none |
 
-Every container here carries readiness and — where a restart is a safe remedy — liveness probes.
+Every application container here carries a readiness probe and — where a restart is a safe remedy — a liveness probe; the five backup sidecars deliberately carry none (see [Backups](#backups)).
 Per-service targets and the reasoning behind each, including the deliberately shallow ones, are in [monitoring.md](monitoring.md#vps-cluster).
 
 `make route-vps-dns` reads the hostname list out of `vps/bootstrap/cloudflared/cloudflared.yaml` (that ConfigMap is the single source of truth for hostname → Service routing) and upserts a CNAME per hostname onto the current tunnel UUID.
@@ -413,7 +412,7 @@ Details, and the reason the shell is chained with `&&` rather than `set -e`, are
 ## External monitoring
 
 uptime-kuma at `uptime.cynexia.com` is layer 3 of the detection stack.
-Its monitors are **created by hand in the UI** — v2 has no supported programmatic path — and are documented monitor-by-monitor in [uptime-kuma.md](uptime-kuma.md), including the Cloudflare Access trap (a monitor that follows the Access 302 reports UP while the origin is dead) and the healthchecks.io dead-man's-switch that watches uptime-kuma itself.
+Its monitors are **created and edited in the UI**, or in bulk through the Socket.IO client, and the live `kuma.db` is the record of them; the standards, the query that lists them, the Cloudflare Access trap (a monitor that follows the Access 302 reports UP while the origin is dead) and the healthchecks.io dead-man's-switch that watches uptime-kuma itself are in [uptime-kuma.md](uptime-kuma.md).
 
 Hand-created monitor config lives in `kuma.db`, which the quiesce sidecar snapshots and restic backs up nightly — so a cluster rebuild restores the monitors rather than requiring them to be retyped.
 

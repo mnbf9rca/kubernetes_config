@@ -28,7 +28,7 @@ Any new workload requiring capabilities beyond PSA baseline needs the same treat
 `cert-manager` and `local-path-storage` namespaces are created by their upstream manifests, so they are deliberately absent from `namespaces.yaml` (kustomize rejects duplicates).
 **Those three upstream bases stay unwatched, and the 2026-08-26 Renovate widening did not change that.**
 `cert-manager`, `nfs-csi` and `local-path` are pulled in as raw GitHub URLs with the version in the *path*, which the `kustomize` manager does not parse; it reads `?ref=` and `images:` transformers, and this tree has neither.
-That manager's only footprint in the repo is the VPS's `vps/bootstrap/local-path/kustomization.yaml`, pinned `?ref=v0.0.37`.
+That manager's only footprint in the repo is the VPS's `vps/bootstrap/local-path/kustomization.yaml`, which pins its base with `?ref=`.
 Bumping a homelab base is still a hand edit of the URL.
 Update these three bundles during the Kubernetes step of `/update-estate`.
 `keel`'s namespace **is** declared there, because upstream keel moved to Helm-only distribution and `homelab/bootstrap/keel/keel.yaml` is hand-written.
@@ -49,7 +49,7 @@ The existing restore procedures remain the recovery path.
 The `alpine/k8s` backup runtime stays pinned because it has no suitable floating tag.
 Renovate excludes floating runtime images from digest pinning.
 
-Its RBAC was trimmed on August 26, 2026 (PR #68): no `secrets` rule, no `pods/portforward`.
+keel's RBAC was trimmed on both clusters on August 26, 2026 (PR #68): no `secrets` rule, no `pods/portforward`.
 Verify keel's permissions with a SelfSubjectAccessReview issued with keel's own ServiceAccount token from inside the cluster — `kubectl auth can-i --as=` is meaningless through the Omni proxy, which ignores impersonation and answers as the caller.
 
 ## Namespaces and workloads
@@ -61,13 +61,14 @@ Verify keel's permissions with a SelfSubjectAccessReview issued with keel's own 
 | `cert-manager` | TLS | cert-manager controller |
 | `traefik` | Ingress | Traefik DaemonSet (PSA privileged — hostNetwork) |
 | `keel` | Auto-updates | keel controller |
-| `backup` | Backup | restic init Job + nightly CronJob (PSA privileged — hostPath) |
-| `health` | Personal health data pipeline | influxdb, apple-health-ingester, garmin-grafana, influxdb-mcp (behind Cloudflare Access), pdc-agent (the Grafana Cloud Private Datasource Connect tunnel), backup + freshness CronJobs — see [homelab-health.md](homelab-health.md) |
-| `hindsight` | Memory backend for the Hermes profiles | hindsight API, its PostgreSQL, the nightly `pg_dump` and the 15-minute canary — see [hindsight.md](hindsight.md) |
+| `backup` | Backup | restic init Job + nightly CronJob (PSA privileged — hostPath), and the nightly `hermes-pull` CronJob |
+| `health` | Personal health data pipeline | influxdb, apple-health-ingester, garmin-grafana, influxdb-mcp (behind Cloudflare Access), pdc-agent (the Grafana Cloud Private Datasource Connect tunnel), and the withings-ingest, cloudflare-analytics, backup and freshness CronJobs — see [homelab-health.md](homelab-health.md) |
+| `hindsight` | Memory backend for the Hermes profiles | hindsight API, its PostgreSQL, the nightly `pg_dump` and the hourly canary — see [hindsight.md](hindsight.md) |
 | `printing` | Core One+ printer services | Spoolman inventory, FilaBridge filament accounting, PrintGuard failure detection — see below |
 | `cloudflared` | Shared homelab Cloudflare tunnel | Connector for health, Hermes, proxy and Homepage routes — `homelab/bootstrap/cloudflared/` |
 | `homepage` | Service directory | Homepage at `home.cynexia.com` behind Cloudflare Access; current card count: `/api/services` |
 | `netalertx` | Private device inventory | Merged OPNsense ARP and Netdisco access-port import, ICMP, NBTSCAN, INTRNT and daily NMAP; see [NetAlertX](#netalertx) |
+| `netdisco` | Switch-port inventory | Netdisco web and backend, its PostgreSQL and the nightly `netdisco-pg-dump` CronJob; see [Netdisco](#netdisco) |
 | `ops` | Cluster-wide operational jobs | `update-watch` and `keel-fresh` CronJobs — see below |
 | `proxy` | Residential egress for changedetection on the VPS | tinyproxy — see [vps.md](vps.md#residential-egress-through-the-homelab) |
 
@@ -261,7 +262,8 @@ Spoolman stores `spoolman.db` on `spoolman-data`, FilaBridge stores `filabridge.
 
 All the data that matters lives on that zpool.
 The Talos node's own SSD partitions (vmdata LVM, user volume) are for VM/system lifecycle — etcd and local-path PVCs — not for NFS-backed data.
-The homelab restic/B2 job backs up **only** that SSD (`/var/mnt/ssd/local-path-provisioner`); it is the only backup destination this repo manages and it does **not** cover the NFS zpool, which has its own backup story on the NAS side, outside this repo.
+The homelab restic/B2 job backs up **only** that SSD (`/var/mnt/ssd/local-path-provisioner`); it does **not** cover the NFS zpool.
+Of the NFS data, this repo backs up only the two Jottacloud staging trees, through Kopia to their own B2 repositories (see [Jottacloud backup and restore](#jottacloud-backup-and-restore)); the rest has its own backup story on the NAS side, outside this repo.
 
 The restic backup CronJob and init Job select `restic/restic:latest` with `imagePullPolicy: Always`.
 The Hermes pull CronJob selects `kroniak/ssh-client:latest` with the same pull policy.
@@ -485,7 +487,7 @@ Facts verified on the VM and against the upstream docs (https://hermes-agent.nou
 - **Never pass `-q`/`--quick`**: it snapshots only `config.yaml`, `state.db`, `.env`, auth and cron — it drops profiles, skills and `mcp-tokens/`, which are exactly the irreplaceable set.
   The pull job's 100 MiB size floor exists to catch a quick-shaped zip if this ever regresses.
 - `hermes profile export` is **not** a backup: it strips API keys by design, and session history stays in `state.db` regardless.
-- Upstream provides no scheduling, retention, or encryption for these backups; the zip holds the VM's secrets in plaintext, which is why its only permitted resting places are the PVC and restic (both encrypted at rest).
+- Upstream provides no scheduling, retention, or encryption for these backups, which is why the resting-place rule above exists; the PVC and the restic repository are both encrypted at rest.
 - Concurrent backups fail fast, never block: the wrapper's own flock exits 75, and a second `hermes backup` against hermes's internal `.backup.lock` exits 2 with "another Hermes backup is already running".
   A hung pull therefore always means the network or the VM, not lock queueing.
 
@@ -571,10 +573,8 @@ Reinstall [managed terminal policy](hermes-vm.md#7-pin-the-docker-terminal-backe
 Check every profile still has `TERMINAL_ENV=docker` in its own `.env`.
 
 **`loginctl enable-linger hermes` is not optional and is easy to miss.**
-Without it the `hermes` user manager stops when the last session ends, so both user units die at the next reboot, which is now automatic and can happen any night at 04:45 UTC.
-Part of the failure hides itself: the daily liveness check runs as a cron job inside `hermes-gateway`, so the thing that would push a `down` dies with everything else. uptime-kuma sees silence and that monitor stays green until its heartbeat lapses about 30 hours later.
-The existing `hermes API` HTTP monitor does catch it sooner, because the dashboard it probes is one of the units that died.
-Confirm lingering with `loginctl show-user hermes -p Linger`, which must print `Linger=yes`.
+Without it both user units die at the next automatic reboot, and the liveness check that would report the outage dies with them.
+The failure mode, what catches it sooner and the command that confirms lingering are in [Lingering is a precondition](hermes-vm.md#lingering-is-a-precondition).
 
 #### Network access
 

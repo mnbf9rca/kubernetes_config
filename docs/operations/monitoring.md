@@ -58,15 +58,18 @@ Do not drop one because another "already checks that".
 - Put a readiness probe on every long-running container that serves traffic.
   The worst case is that the pod leaves Service routing.
 - Add liveness only when that probe detects the failure **and** a restart repairs it.
-  Every service in both clusters runs a single replica, so kubelet has nowhere to send traffic while the pod restarts: an eager liveness probe manufactures the outage it was added to catch.
+  Every service in both clusters except the VPS `cloudflared` connector runs a single replica, so kubelet has nowhere to send traffic while the pod restarts: an eager liveness probe manufactures the outage it was added to catch.
 - Add a startup probe to anything with migrations or a slow boot, so liveness cannot fire during startup, and keep liveness thresholds strictly laxer than readiness.
   Readiness sheds traffic; liveness destroys state.
 - Set `timeoutSeconds` on every probe.
   The 1s default false-positives on a loaded node, turning ordinary disk contention into a restart.
   Every probe in both clusters sets it.
 - Probe the data plane, not a vendor health endpoint: a control-plane endpoint reports on a different process from the one serving your users, and the vendor-documented probe stayed green throughout the 2026-08-18 Pomerium wedge ([homelab-health.md](homelab-health.md#the-probe-target-is-deliberately-not-the-documented-one)).
-- Put no probe of any kind on a backup or quiesce sidecar.
-  See [Why the sidecars have no probes](#why-the-sidecars-have-no-probes).
+- Read the endpoint's handler at source before wiring any probe to it.
+  An endpoint that returns 200 unconditionally and puts its verdict in the body detects nothing a restart fixes, yet still times out during a database incident and restarts the single replica for a fault no restart repairs (2026-08-27).
+  Assert on real health fields in the body from a kuma keyword monitor instead.
+- Put no probe of any kind on a sidecar — backup or quiesce container and single-consumer cache alike.
+  One sidecar fault would take the application offline, so detect a backup fault at the artifact instead: [Why the sidecars have no probes](#why-the-sidecars-have-no-probes).
 
 Defaults, unless a service's entry below says otherwise:
 
@@ -154,7 +157,7 @@ And because these loops report failure by logging rather than exiting, their res
 All five loops are real files under `vps/workloads/scripts/`, delivered by the `sqlite-snapshot-scripts` `configMapGenerator` in `vps/workloads/kustomization.yaml` and mounted at `/scripts`.
 Four source `sqlite-snapshot-lib.sh`; n8n, karakeep and uptime-kuma share `sqlite-snapshot.sh` outright and differ only in `$SNAPSHOT_DB`.
 Editing one rolls every Deployment that mounts it, and all five use `strategy: Recreate`, so a script edit costs a brief hard-down window for each rather than a rolling update.
-Generated scripts also pass through envsubst, so run `make check-script-substitution` and read the note in `AGENTS.md` before you write a `$VAR` into one.
+Generated scripts also pass through envsubst, so run `make check-script-substitution` and read [the envsubst rule for generated scripts](apply-workflow.md#a-generated-script-never-names-an-envsubst-variable) before you write a `$VAR` into one.
 
 ## Scheduled work
 
@@ -173,6 +176,23 @@ Two of those are the hindsight jobs.
 Its `ttlSecondsAfterFinished` stays at 259200, because at 96 runs a day the history limits (3 successful, 2 failed) reap a finished Job long before the TTL does.
 
 **Neither hindsight CronJob carries a probe of any kind**, like every other scheduled job here.
+
+### The push contract for new scheduled work
+
+**Scheduled work gets a dead-man's-switch, not a probe.**
+The fields every CronJob sets are in the table above.
+
+**New scheduled work drives an uptime-kuma PUSH monitor, not a healthchecks.io check.**
+The checks that stay at healthchecks.io, the reason each keeps its slot and the command that lists the live account are under [healthchecks.io checks](#healthchecksio-checks).
+Never write a count of checks or monitors into `AGENTS.md`, because it has drifted twice.
+
+The default contract for a new job is **`up` on exit 0 and `down` otherwise**: an EXIT trap in a shell runner, both `keel-fresh` jobs included, or a module-level `try`/`except` in Python.
+The reason for each shape, and the runners that already have it, are under [healthchecks.io checks](#healthchecksio-checks).
+There is **no `/start` equivalent** and none may be invented; the hang bound and the silence bound that replace it are set out in the same section.
+
+Three kinds of job deliberately push **nothing** on some runs, and that must not change: `ingest-freshness` on any run where a bucket is not fresh, `update-watch` on an indeterminate run, and both Jottacloud jobs on a failure.
+The reason for each is under [healthchecks.io checks](#healthchecksio-checks) and [The update watcher](#the-update-watcher).
+Per-monitor settings: [uptime-kuma.md](uptime-kuma.md#push-monitors).
 
 ### The restic ping wrapper
 
@@ -202,7 +222,7 @@ Each cluster's script is the source of truth for its thresholds; change them in 
 | What exists to check | A `*.restic` snapshot per app, published by the quiesce sidecars | No sidecars, so no artifact. Every PVC is backed up as live application state |
 | Assertion shape | Snapshot files: present, fresh, readable | The **tree**: mounted, right scale, listed files present and non-trivial |
 | Authoritative checks | Expected set, plus a `find` that must not error | Mount identity, tree scale, disk usage, expected set, dump freshness |
-| Freshness limit | 15h (`STALE_MINUTES=900`), a 3h margin over the sidecars' 12h period | 30h (`STALE_MINUTES=1800`), on the two influx dumps, the hermes zip and the hindsight dump only |
+| Freshness limit | 15h (`STALE_MINUTES=900`), a 3h margin over the sidecars' 12h period | 30h (`STALE_MINUTES=1800`), on the two influx dumps, the hermes zip, the hindsight dump and the netdisco dump only |
 | Advisory, never fatal | Any `*.restic` past the threshold, so one orphaned PV directory cannot pin the gate red forever | An empty PVC directory, legitimate on a freshly provisioned PVC; `/data` above 80% full; and `du`'s exit status |
 | Runs | After `forget --prune` | **Before** `forget --prune`, which is skipped when the gate fails |
 | Verdicts in the body | `MISSING`, `STALE`, `UNREADABLE`, per app | `mount_ok`, `artifacts=n/m`, `dumps_fresh=n/m`, `pvc_dirs`, `disk_pct` |
@@ -263,7 +283,7 @@ The `grafana-db` and `grafana-dump` rows were removed on September 6, 2026 with 
 
 `withings-tokens` sits at 64 B rather than the 256 B its `garmin-tokens` neighbour carries, because that file holds two strings and measured 83 bytes on September 2, 2026.
 That size tracks the length of Withings' own tokens, so a provider change that shortened them would fail this row on a perfectly healthy file.
-It is also the one row whose artifact cannot usefully be restored: the refresh token rotates every six hours, so the gate detects that the PVC stopped being captured rather than promising a recovery.
+It is also the one row whose artifact cannot usefully be restored: the refresh token rotates on every run, every 15 minutes, so the gate detects that the PVC stopped being captured rather than promising a recovery.
 
 `influx-backup` writes the two influx dumps at 02:30Z, 30 minutes before this job, so 30h tolerates one missed run (`health-influx-backup` is the monitor for *that*) and fails on two consecutive misses; `hermes-pull` writes its zip at 02:00Z on the same terms, with `homelab-hermes-pull` as its own first-line check.
 Nothing else is freshness-checked: a deadline on live application state manufactures reds on any file an app happens not to touch for a day.
@@ -538,15 +558,16 @@ After that they split three ways:
 
 - **`influx-backup` and `hermes-pull`** each have one variable-length token, `error=`, holding a `fatal` message.
   It goes last, so a long one costs the counters nothing.
-- **`update-watch`** protects the fixed `next=` action after `verdict=` and `run_epoch=`.
-  The optional lookup-failure count and HTTP status follow; any truncation drops whole tokens from the tail.
+- **`update-watch`** emits `verdict=`, `run_epoch=` and then `next=`, a fixed literal chosen by the verdict, so the action survives the cut.
+  The optional `lookup_failures=` and `http=` counters follow.
+  `kuma_msg()` in `homelab/ops/scripts/update-watch.py` trims an over-long message back to the last whole token, so truncation drops whole tokens from the tail and never leaves half a `key=value`.
 - **`ingest-freshness`, both hindsight jobs, `cloudflare-analytics` and both `keel-fresh` jobs** emit nothing of variable length at all, so the question does not arise for them.
 
 Read that as one rule with three outcomes rather than three rules.
 
 Everything that used to be a body line is now printed to the pod log as well — the shell runners as a `detail:` line from the exit trap, the Python jobs as a `heartbeat message (full):` block — so nothing was lost, it moved.
 **Read the pod log first**; the heartbeat history is the fallback, not the record.
-The pod log's window is `ttlSecondsAfterFinished` on the Job, and that varies more than it looks: **3 days** for `github-mirror`, `cloudflare-analytics`, `withings-ingest`, `hermes-pull`, `update-watch` and both `keel-fresh` jobs; **2 days** for `influx-backup` and `hindsight-pg-dump`; **1 day** for `ingest-freshness` and `jottacloud-backup`; and **1 hour** for `hindsight-canary`, which runs hourly.
+The pod log's window is `ttlSecondsAfterFinished` on the Job, and that varies more than it looks: **3 days** for both restic jobs, `github-mirror`, `cloudflare-analytics`, `withings-ingest`, `hermes-pull`, `update-watch` and both `keel-fresh` jobs; **2 days** for `influx-backup`, `hindsight-pg-dump` and `netdisco-pg-dump`; **1 day** for `ingest-freshness`, `jottacloud-backup` and `jottacloud-archive`; and **1 hour** for `hindsight-canary`, which runs hourly.
 So it is an hour on the canary and no more than three days on anything.
 
 `make check-ping-bodies` enforces all of this.
@@ -627,10 +648,8 @@ Preview, trial and a lock-losing production run push nothing; a credential failu
 The operator created this monitor on October 18, 2026; its current retry settings are in the [live monitor table](uptime-kuma.md#monitor-list).
 That widens the `/api/push/*` Access bypass's blast radius past "the clusters".
 **`Withings-ingest`** was added on September 2, 2026 for the `withings-ingest` CronJob in `health`.
-The `vps-github-mirror` push monitor covers the nightly `github-mirror` CronJob in `backup`, with an 86400s interval and one retry at 7200s.
-It pushes `up` on exit 0 and `down` otherwise, including default-branch force-pushes and deletions.
-Its message carries `verdict=`, `repos=`, `forced_default=`, `deleted_default=` and, on failure, `failed_step=`.
-The six verdicts and the current final-step precedence are documented in [github-mirror.md](github-mirror.md#monitoring).
+The `vps-github-mirror` push monitor covers the nightly `github-mirror` CronJob in `backup`.
+Its timing, message tokens, six verdicts and final-step precedence are documented in [github-mirror.md](github-mirror.md#monitoring).
 Because the healthchecks.io account is capped at 20 checks, new scheduled work takes a push monitor instead.
 Use the [live monitor query](uptime-kuma.md#monitor-list) for the roster and the [push-path runbook](uptime-kuma.md#the-push-path-is-bypassed-at-the-edge) for Access bypass details.
 
@@ -715,7 +734,7 @@ Probes fix hung request paths, not silently stopped background work — often th
 | **hindsight extraction** | Retain hands the content to an external LLM for extraction. A provider outage or a revoked key fails the retain task — the server retries three times and then logs, and nothing else notices. Recall is unaffected, because the full image runs embeddings and reranking locally, so a dead LLM account degrades to read-only memory rather than no memory. The canary proves the retain *pipeline* accepts writes; it does not judge whether what was extracted is any good |
 | **hindsight memory content** | Poisoning cannot be prevented — writing memories is the product. What limits it is that only Hermes holds the tenant key and only the operator holds the control-plane access key; what recovers from it is seven days of nightly dumps plus the control plane's per-memory delete |
 | **the hindsight dump** | The gate proves the dump exists, is fresh, is above a size floor and contains at least one `CREATE TABLE`. It does not prove the dump *restores*. The periodic restore drill in [hindsight.md](hindsight.md) is the only thing that does |
-| **the homelab gate** | It proves the SSD is mounted and the tree is the right *shape*: right number of PVC directories, right order of magnitude, the listed files present and non-trivial. It says nothing about *content*. Every homelab PVC is copied live, with no quiesce step: a sqlite database mid-write is captured torn, `sonarr.db` at 14 MiB of corruption passes the size floor exactly as 14 MiB of working database does, and a PVC that stopped being written to weeks ago looks identical to one written a minute ago. The hindsight dump is the one exception: it is verified at the shape level before it is published. Only the two influx dumps, the hindsight dump and the hermes zip are age-checked. A retained orphan directory from a recreated PVC can satisfy an expected-set entry the live PVC no longer can — the resolved paths are printed so it is visible, but nothing fails on it. The rest surfaces at restore time |
+| **the homelab gate** | It proves the SSD is mounted and the tree is the right *shape*: right number of PVC directories, right order of magnitude, the listed files present and non-trivial. It says nothing about *content*. Every homelab PVC is copied live, with no quiesce step: a sqlite database mid-write is captured torn, `sonarr.db` at 14 MiB of corruption passes the size floor exactly as 14 MiB of working database does, and a PVC that stopped being written to weeks ago looks identical to one written a minute ago. The hindsight and netdisco dumps are the two exceptions: each is verified at the shape level before it is published. Only the two influx dumps, the hindsight dump, the netdisco dump and the hermes zip are age-checked. A retained orphan directory from a recreated PVC can satisfy an expected-set entry the live PVC no longer can — the resolved paths are printed so it is visible, but nothing fails on it. The rest surfaces at restore time |
 | **cloudflare-analytics** | It proves the hours it fetched were fetched. It cannot prove Cloudflare's own numbers are right, and it does not alert on *content* — a hostname that stops receiving traffic entirely, or a spike, produces a perfectly green heartbeat. That is Phase 3 (Grafana Cloud alert rules), deliberately deferred until a baseline exists |
 | **update-watch (Renovate silence)** | A readable dashboard without recognised lookup-failure markers reports `ok` even if Renovate stopped running; unreported or reworded lookup failures can therefore escape detection, while `make check-renovate-scope` proves only structural image coverage |
 | **update-watch (pending updates)** | Open PRs and dashboard-held updates are outside this signal; their existence or age never changes its verdict |

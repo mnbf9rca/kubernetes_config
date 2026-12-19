@@ -21,12 +21,20 @@ Nothing under `hermes-vm/` is scheduled by systemd any more — the `systemd/` d
 Application updates never run on a schedule at all.
 The `hal` profile also carries four agent-authored systemd timers that this repository does not own — see [Topology: what runs where](#topology-what-runs-where).
 
+All four of those scheduled scripts run as hermes `no_agent` cron jobs.
+Hal's requested timed restarts also use profile-owned no-agent one-shots.
+The liveness check is read-only; sandbox refresh derives each profile image and removes only idle stale containers.
+The worker-only security_reviewer uses its own signed derived image, enabled community skills and scoped tooling-request plugin; operation and the requester report binds are documented in [Security reviewer operation](#security-reviewer-operation).
+**Nothing mechanical guards runbook prose**, which is why its disclosure rules are written into the steps they govern rather than referenced.
+
 ## Application updates
 
 “Update Hermes” includes **core, the bundled dashboard, gateway Webapp and plugins**.
 Use the upstream `hermes update` route for core; keep its official-install **implicit stable** default.
 An official install ahead of stable waits for a later release instead of rolling back.
 Do not set an explicit stable channel or advance core with `git pull`.
+Bundled plugins move with core; update every non-bundled plugin through `hermes plugins update`, accepting only a safe scan verdict and verifying every affected profile.
+Complete the maintenance and the runtime verification below together.
 There is no scheduled application updater.
 
 Read every intervening stable core release note before opening the window.
@@ -506,9 +514,12 @@ The four apt files and `/etc/hermes/config.yaml` sit outside the zip, and they a
 make check-vm-scripts
 ```
 
-This VM-script guard runs in no preflight or schedule. The two image workflows cover InfluxDB MCP and reviewer-image inputs; neither runs this guard for installed VM scripts.
+This VM-script guard runs in no preflight or schedule. The three image workflows cover InfluxDB MCP, Ente export and reviewer-image inputs; none of them runs this guard for installed VM scripts.
 Run this guard before installing repository-owned VM scripts.
-It shellchecks all shell scripts under `hermes-vm/scripts/` — `hermes-app-alive.sh` from step 2, `hermes-sandbox-refresh.sh` from step 6, and `hermes-profile-docker-setup.sh` from [step 7](#7-pin-the-docker-terminal-backend).
+The files under `hermes-vm/` are not rendered by kustomize, so `make check-script-lint` cannot see them: `make check-vm-scripts` is their guard, and for this VM it is `shellcheck -s sh` over every `*.sh` under `hermes-vm/scripts/`, `scripts/check-ping-bodies.py hermes-vm` and the alive-check test `hermes-vm/scripts/test_hermes_app_alive.py`.
+The scripts it covers are `hermes-app-alive.sh` from step 2; since 2026-08-29 `hermes-sandbox-refresh.sh` from step 6; and since 2026-08-31 `hermes-profile-docker-setup.sh` from [step 7](#7-pin-the-docker-terminal-backend), which is run by hand per new profile and is on no schedule.
+The same target also checks `nut-pi/scripts/`, including the `hc-mail` routing test.
+Run it by hand after touching machine scripts, and before copying them to their host.
 
 ### 2. Install the daily check's script
 
@@ -606,7 +617,7 @@ Two things follow from the job living inside the agent rather than in systemd:
 
 ### 6. Install the sandbox refresh job
 
-The weekly job that replaces stale docker sandbox containers, so the pinned devcontainer image a live sandbox is running does not drift behind the tag it was pulled from.
+The weekly job that replaces stale docker sandbox containers, so the image a live sandbox was created from does not drift behind the tag it was pulled from.
 It is a second `no_agent` cron job in the same store as step 5, and it needs no monitor, no token and no vault item.
 
 ```sh
@@ -637,12 +648,12 @@ A run that finds nothing stale is the normal result and a pass, not a no-op to i
 
 **What the job does, and what it refuses to do.**
 It reads the docker-backend profiles out of the live config, so no profile is named in it — which is how `hal` joined on the day it migrated, and `safer_web_reader` on the day the managed scope pinned it, with no edit here either time.
-It `docker pull`s each distinct pinned image on **every** run: there is deliberately no global "the digest has not moved, exit early", because comparing per container is what lets a container skipped one Sunday be replaced the next.
+It `docker pull`s each distinct configured image on **every** run: there is deliberately no global "the digest has not moved, exit early", because comparing per container is what lets a container skipped one Sunday be replaced the next.
 Then, per container found by its `hermes-profile` label, it compares the container's image id with the pulled tag's.
 A container whose id matches is left alone.
 A stale container that is **not running** is removed outright — the 04:45 reboot leaves sandboxes `exited` exactly when the Sunday run fires, and an exited container is not busy.
 A stale container that **is** running is removed only when its profile is idle.
-It finishes with a dangling-image prune, `until=168h`.
+A run that removed at least one container finishes with a dangling-image prune, `until=168h`.
 **Any read that fails anywhere means skip, never remove.**
 
 **Idle is a conjunction, and `active_agents` alone is not it.**
@@ -911,7 +922,7 @@ mcp_servers:
       MCP_EMAIL_SERVER_PASSWORD: ${<PREFIX>_EMAIL_PASSWORD}
 ```
 
-The four deployed profiles also carry a `<PREFIX>_MAIL_PASSWORD` entry against the same password reference.
+The four deployed mail profiles also carry a `<PREFIX>_MAIL_PASSWORD` entry against the same password reference.
 Nothing consumes it — it is the renamed remains of the pre-fix `MAIL_PASSWORD` — so a new profile does not need it.
 `web_watcher` carries the prefixed names with no `mcp_servers` block at all, for uniformity: it runs the email platform but no mail MCP server.
 
@@ -1239,8 +1250,17 @@ The morning script collects facts and sends without an agent; later native cards
 ### Hal’s Home Assistant connection
 
 On 15 December 2026, Hal’s `HA-MCP` entry switched to the native Home Assistant endpoint with Spook.
+The endpoint is `https://homeassistant.cynexia.net/api/mcp`.
+**That URL is not a secret and may be written plainly.**
+The credential is the bearer token, which is a secret and is referenced only by its `op://` path.
 In Hal’s `config.yaml`, `secrets.onepassword.env` maps `HAL_HA_MCP_TOKEN` to `op://hermes/homeassistant/token`.
 Hermes substitutes that variable into the MCP bearer header at runtime.
+
+The Home Assistant MCP add-on that Hal used before is retired.
+Its URL embedded an access key, so the URL itself was a secret and was held in `HAL_HA_MCP_URL`; that key died with the add-on.
+`HAL_HA_MCP_URL` therefore no longer names a secret: do not protect, log or rotate the address as one.
+The repository snapshots `hermes-vm/scripts/hal-reply-actions.py` and `hermes-vm/scripts/hal-daily-check/test_hal_reply_actions.py` still read `HAL_HA_MCP_URL` from Hal's secret scope and send no bearer header.
+Hal owns its live scripts, so read the live copy before relying on a saved timed restart.
 The morning runner resolves the same `hermes` account token separately as `HAL_DAILY_RUNNER_HASS_TOKEN` in a private mapping.
 Hal’s stdio MCP servers inherit the profile secret map, so the mail server process also holds the Home Assistant admin token.
 Hal’s 1Password cache retains resolved values on disk with a 300-second reuse window.
@@ -1260,7 +1280,7 @@ Before removal, an empty native watch list limited unsolicited HA event turns.
 A nested `platforms.homeassistant.enabled: false` alone did not hold when `HASS_TOKEN` could re-enable the adapter.
 Those historical settings are not the current restriction; restoring that plugin or token would reopen the gap.
 Current reply-action scope is described in [Home Assistant access and mounts](hal-daily-check.md#home-assistant-access-and-mounts).
-Code rollback reinstalls [files from git history](hal-daily-check.md#code-rollback).
+Code rollback applies [targeted inverse hunks from the change's diff](hal-daily-check.md#code-rollback).
 
 ### `hermes` CLI spellings
 
@@ -1297,7 +1317,8 @@ CodeQL uses the checksum-pinned Linux x64 bundle from `github/codeql-action`, re
 
 Commands are linked into `/usr/local/bin`, because Hermes's login-shell environment resets PATH. `/etc/hermes-reviewer-tools.txt` records installed versions. Semgrep metrics and version checks are off; its two locally authored rules live under `/opt/hermes-reviewer/rules/`. Use that explicit rules file, `--metrics off --disable-version-check`, and the explicit baked Ruff/yamllint configs. Never use target-controlled configs, Semgrep registry/auto rules, autofix or target builds. Static tools provide limited checks; missing coverage belongs in the report's `Tooling gaps:` line, not an ad hoc package install.
 
-Renovate groups base/uv versions and digests, native versions/checksums, the four direct Python tools and workflow actions as `security-reviewer image inputs`.
+Renovate groups the uv version and digest, native versions/checksums, the four direct Python tools and workflow actions as `security-reviewer image inputs`.
+It proposes the `nousresearch/hermes-sandbox` base version and digest separately, so an interpreter change cannot block routine tool updates; that pull request passes the same automerge gate.
 Its pep621 manager regenerates `uv.lock`, and scoped lockfile maintenance refreshes transitive dependencies through the resolver.
 Routine updates require seven-day-old source timestamps, with two exceptions: lockfile maintenance and GitHub Actions digest updates can proceed without a timestamp.
 When a timestamp is available, the seven-day wait still applies; uv also enforces its cooldown during lock refreshes.
@@ -1312,7 +1333,7 @@ Without a bypass actor, adding them earlier blocks other PRs.
 The manual bootstrap and exceptional delivery procedure is below. Routine Renovate image updates use the same checksum, cooldown, non-root fixture and signed-digest promotion gates in CI; they do not require repeating the manual VM candidate gate. The profile now tracks `stable`; the existing weekly refresh pulls that configured tag and replaces only idle stale-image containers. Promotion changes the tag, not an already-running container.
 
 1. Change image inputs on an isolated branch, rebase onto freshly fetched master, and open a PR.
-2. Read all PR checks, including the existing `changes`/`lint`/`build` and new `sandbox-changes`/`sandbox-build`. The build tests all seven positive fixtures and clean controls as UID/GID 1000 through `bash -lc` with a temporary writable HOME. An altered-checksum build must fail before archive extraction.
+2. Read all PR checks: `changes`/`lint`/`build`, `ente-changes`/`ente-build` and `sandbox-changes`/`sandbox-build`. The build tests all seven positive fixtures and clean controls as UID/GID 1000 through `bash -lc` with a temporary writable HOME. An altered-checksum build must fail before archive extraction.
 3. Resolve `sha-<PR head SHA first 12 characters>` once to its registry digest.
 4. Verify that digest with Cosign, GitHub issuer `https://token.actions.githubusercontent.com`, and certificate identity `https://github.com/mnbf9rca/kubernetes_config/.github/workflows/hermes-security-reviewer-image.yml@refs/pull/<PR>/merge`.
 5. Confirm the operator's GHCR publication/pull authorization; do not add VM registry credentials or change package visibility implicitly.
@@ -1323,7 +1344,7 @@ The manual bootstrap and exceptional delivery procedure is below. Routine Renova
      -c 'tooling_home=$(mktemp -d /tmp/hermes-reviewer.XXXXXX); export HOME="$tooling_home"; exec bash -lc /opt/hermes-reviewer/test-tools.sh'
    ```
 
-7. Obtain the independent review and report the candidate deployed with its PR number; the operator merges.
+7. Obtain the independent review and report the candidate deployed with its PR number; the chief of staff merges once every required check has passed.
 8. Check `sandbox-promote` succeeded and registry `stable` equals the verified digest. The merge job resolves the PR tag once, verifies the anchored PR signature, then retags that same digest; it never rebuilds. Fork builds cannot push/sign and must be reopened on a repository branch before merge.
 
 The installed weekly refresh derives each profile's backend/image from `build_profile_terminal_scope` through the current PM runtime with lazy installs disabled. It pulls desktop and the reviewer's configured stable tag once each; it never promotes or rewrites a profile ref. Both idle checks still protect stale-container removal. Worker-only status with an unknown gateway state is conservatively kept.

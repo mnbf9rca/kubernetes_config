@@ -101,13 +101,14 @@ Do not add a monthly approval window.
 - [ ] Read the pin's reason and the release notes.
 - [ ] `kubectl config use-context cynexia-homelab` or `kubectl config use-context cynexia-vps`, matching the cluster this pull request touches.
       The Makefile's `check-context` and `check-vps-context` guards read `kubectl config current-context` and refuse otherwise, and the loop alternates between clusters.
-- [ ] Give this pull request its own worktree and work it there:
+- [ ] Give this pull request its own worktree and work it there.
+      Create it with your harness's own worktree tool, never a hand-run `git worktree add`: Claude Code's `EnterWorktree` puts it under `.claude/worktrees/`, and Codex puts it under `~/.codex/worktrees/`.
+      Then, inside that worktree:
 
-      git worktree add ../kubernetes_config-worktrees/pr-<n> --detach
-      cd ../kubernetes_config-worktrees/pr-<n> && gh pr checkout <n> && git fetch origin && git rebase origin/master
+      gh pr checkout <n> && git fetch origin && git rebase origin/master
 
       Merge in any other deployed-but-unmerged branch you identified in Step 1.
-      Every `make` target works from a worktree: `op run` reads `OP_SERVICE_ACCOUNT_TOKEN` out of the shell environment - if direnv reports `.envrc is blocked` on entering the new worktree, run `direnv allow` there once.
+      Every `make` target works from a worktree: `op run` reads `OP_SERVICE_ACCOUNT_TOKEN` out of the shell environment - if direnv reports `.envrc is blocked` on entering the new worktree, run `scripts/reauth.sh` with no arguments from the main checkout, which allows every registered worktree whose `.envrc` matches the main checkout's.
 - [ ] `make diff-homelab` or `make diff-vps`.
       **Read every resource it names.**
       Confirm only the image lines you expect have moved.
@@ -127,7 +128,7 @@ Do not add a monthly approval window.
       The rebase rewrote the branch, so the pull request head must be updated before you merge - otherwise `gh pr merge` merges the tree you did not deploy, `master` never receives the work you carried, and the next session's apply reverts it.
       That is the August 24, 2026 incident, reached by procedure rather than by accident.
       Renovate may reset or recreate a branch you force-pushed; that is normal and costs nothing, because the merge lands first.
-- [ ] Free the branch before you merge: return to the **main checkout**, then `git worktree remove ../kubernetes_config-worktrees/pr-<n>`.
+- [ ] Free the branch before you merge: return to the **main checkout**, then `git worktree remove <the worktree's path>` and delete any scratch branch the worktree tool created.
       Both halves of the merge need this.
       `gh` checks out the default branch as its own cleanup step, which fails with `fatal: 'master' is already used by worktree at <path>`; and `--delete-branch` runs `git branch -D`, which git refuses for a branch a worktree still has checked out, so `gh` exits non-zero with `failed to delete local branch <b>` **after the merge has already succeeded**.
       Either message reads like a failed merge and invites a retry, at the one point in the session where `master` and the cluster are meant to agree.

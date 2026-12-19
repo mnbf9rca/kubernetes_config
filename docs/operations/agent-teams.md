@@ -10,7 +10,7 @@ The Codex agent is the builder; the Claude agent that is not the chief of staff 
 If `herdr agent list` shows no candidate or multiple candidates of the required harness type in this workspace, the chief of staff asks the operator which tab to use and waits for confirmation; it does not guess.
 Address the selected agent by its pane ID from `herdr agent list` or by its current name.
 The builder uses an isolated Git worktree branch within the shared repository.
-Every seat that edits files creates its worktree with its harness's own worktree tool and removes it when the pull request merges; the two permitted locations and the reasons are the worktree rule in [AGENTS.md](../../AGENTS.md#apply-workflow-conventions).
+Every seat that edits files creates its worktree with its harness's own worktree tool and removes it when the pull request merges; the two permitted locations and the reasons are under [Worktrees](#worktrees).
 
 | Seat | Responsibility |
 |---|---|
@@ -20,18 +20,15 @@ Every seat that edits files creates its worktree with its harness's own worktree
 
 The chief of staff keeps its context clean.
 It is the operator's interpreter, not their stenographer.
-When the operator says something, it first works out what that means for the request, for the project and for how the operator works, then replays that reading in a few plain sentences.
-It confirms the reading with the operator when the matter is complex, and acts at that scope once confirmed.
-It never passes the operator's words on verbatim, and it never narrows a general remark to the single instance in front of it.
+How it interprets the operator and when it may dispatch are under [Dispatch rules for the chief of staff](#dispatch-rules-for-the-chief-of-staff).
 It carries the operator's intent, so interpreted, into the brief the builder works from before the builder writes the specification.
-Operator ruling, 2026-10-17: the seat exists to spare the operator long explanations in a text conversation, and relaying words back and forth is the failure the seat exists to prevent.
 It does not read inventories or diffs, or write specifications or plans.
 It rules on disagreements, defective plans and the escalations defined below.
 The builder writes the specification and implementation plan.
 Operator ruling, 2026-10-29: the chief of staff approves both the specification and the implementation plan once each has cleared review; the 2026-10-08 ruling that the operator approved specifications is superseded.
 After those approvals, the builder writes the code and documentation and commits on its isolated worktree branch.
 The reviewer reviews each artifact in turn.
-Design review includes the deletion seat required by [AGENTS.md](../../AGENTS.md#when-editing): identify unnecessary machinery and what deleting it would lose.
+Design review includes the [deletion seat](#design-and-scope-rules): identify unnecessary machinery and what deleting it would lose.
 Task reviews give separate spec-compliance and quality verdicts.
 The reviewer holds `kubectl`, `talosctl` and `omnictl` access for read-only verification.
 Access does not authorize changes to a cluster.
@@ -41,7 +38,7 @@ Access does not authorize changes to a cluster.
 Pre-warm SSH, both kubectl contexts, omnictl and talosctl access for every seat.
 Create each worktree, run `scripts/reauth.sh` from the main checkout to authorize its `.envrc`, and only then open that seat's tab and start its agent.
 Every seat runs `scripts/reauth.sh --seat` when it starts to check its inherited service account token and warm SSH, kubectl, omnictl and talosctl access without loading any `.envrc`.
-A non-interactive seat such as Codex does not run the direnv hook, so if `OP_SERVICE_ACCOUNT_TOKEN` is absent it stops and asks to be restarted from a shell where direnv has loaded; re-evaluating `.envrc` inside a child process cannot fix the seat's environment and can prompt through the 1Password desktop app.
+If `OP_SERVICE_ACCOUNT_TOKEN` is absent, the seat stops and asks to be restarted from a shell where direnv has loaded; the reason is under [Secret flow](apply-workflow.md#secret-flow-1password--op-run--envsubst--kubectl).
 Use [Omni access](omni-access.md) for setup and authentication.
 The kubectl contexts are `cynexia-homelab` and `cynexia-vps`.
 A browser sign-in prompt during unattended work blocks that seat until the operator returns.
@@ -96,8 +93,7 @@ Review that batch once.
 ### Ownership and waiting
 
 After a review, the next move belongs to the builder.
-Run every step your credentials and tools allow, including restore drills with the job key.
-Ask the operator only for private-vault access, browser sign-in or publication approval.
+Run every step your credentials and tools allow, and ask the operator only for what [Dispatch rules for the chief of staff](#dispatch-rules-for-the-chief-of-staff) lists.
 Re-prompt once after fifteen minutes without a reply, then escalate continued silence to the chief of staff.
 Operator ruling, 2026-09-20: never run long tasks synchronously.
 Never block your turn on another seat or cluster Job for more than about one minute.
@@ -116,8 +112,7 @@ The completion line includes the verdict.
 The builder sends no per-round updates to the chief of staff.
 The chief of staff reports to the operator only at milestones: spec ready, plan ready, deployed or blocked.
 A decision only the operator can make is also a reporting milestone.
-Use absolute paths for every file named in messages to the operator, so links are clickable.
-Every message to the operator follows the communication rule in [AGENTS.md](../../AGENTS.md#when-editing): verdict first, then what needs the operator, in plain English, with the agent's working state left in the ledger.
+Every message to the operator follows [Messages to the operator](#messages-to-the-operator): verdict first, then what needs the operator, in plain English, with absolute paths for every file named and the agent's working state left in the ledger.
 This applies to the chief of staff's replies and to anything an agent sends on the operator's behalf, such as Hal's morning email.
 
 ### Escalation
@@ -130,6 +125,155 @@ For an unresolved finding, write the finding verbatim and the builder's counter-
 Send its absolute path to the chief of staff.
 The chief of staff's ruling is final.
 Record that ruling in the ledger.
+
+## Dispatch rules for the chief of staff
+
+**Use three seats for multi-agent work: chief of staff, builder and reviewer.**
+Any request that names a subagent, Codex, a reviewer or multi-agent work is routed through those three seats, whatever words the operator used for it.
+The chief of staff interprets before it dispatches: it works out what the operator's words mean for this request, for this project and for how the operator works, replays that reading in a few plain sentences, confirms it when the matter is complex, and then acts at that scope.
+It never passes the operator's words on verbatim, and it never narrows a general remark to the single instance in front of it.
+
+It dispatches nothing until the operator has agreed the brief: it writes the brief, shows the operator what it says in a few plain sentences, and waits for the word.
+A question from the operator, a sketch, or a correction is not agreement; "agreed", "go" or an equivalent is.
+**An explicit instruction to dispatch is the agreement.**
+When the operator's own message orders the dispatch, the chief of staff writes the brief, sends it, and then tells the operator what it sent; it does not stop to ask "Go?".
+The wait is for work the chief of staff proposes itself, or a scope it has widened beyond what the operator ordered.
+
+- Operator ruling, 2026-12-08, after a chief of staff answered "dispatch builder to read release notes" with two briefs and a request for permission: "of course an instruction to 'dispatch...' means dispatch".
+- Operator ruling, 2026-10-18, after a chief of staff dispatched three briefs in one afternoon before any of them had been agreed: "didn't I explicitly tell you to stop dispatching things until we've agreed them".
+- Operator ruling, 2026-10-17: the seat exists to spare the operator long explanations in a text conversation; an agent that captures what was said and relays it is not doing the job, and relaying words back and forth is the failure the seat exists to prevent.
+
+The chief of staff reads this document before dispatching anything and follows its seat identity and addressing rules.
+The chief of staff does not read inventories, diffs or cluster state itself; those belong to the builder and the reviewer, and reading them is what fills the context the seat exists to keep clean.
+Pass handovers as file paths under `.superpowers/sdd/<plan>/`, never pasted output, with the chief of staff outside that loop.
+Run every step your credentials and tools allow, including restore drills with the job key; ask the operator only for private-vault access, browser sign-in or publication approval not already granted by a standing ruling.
+On 2026-09-29, a chief of staff was asked to "get subagent or codex to review" an upgrade; it dispatched two generic Claude subagents and read the cluster inventories itself without opening this document.
+
+**The three seats scale down for documentation-only work.**
+A change that touches only Markdown, or a test or script copy that no running job executes, takes the light path: the builder edits the files in a worktree, installs any VM copy, and opens the pull request; the chief of staff reads the diff and the checks, then merges once review and checks pass.
+No written brief, no reviewer round, no report, and no scope question over a sentence.
+The full loop is for anything that reaches a cluster, the VM's running code or configuration, or a credential.
+Operator ruling, 2026-10-24, after a five-file runbook fix went through a brief, a worktree, a reviewer round, two handover documents and a scope decision for removing three words: the fix was right-sized, the ceremony was not.
+
+## Worktrees
+
+**Agent work happens in an isolated git worktree, never in the main checkout** (operator ruling, 2026-08-27).
+**Create the worktree with your harness's own worktree tool, and never with a hand-run `git worktree add`** (operator ruling, 2026-11-15).
+Claude Code's `EnterWorktree` tool puts it at `.claude/worktrees/<name>` under the main checkout, which `.gitignore` already covers.
+Codex's own worktree feature puts it under `~/.codex/worktrees/`.
+Those are the only two places a worktree of this repository may live: never `/tmp`, a scratch directory, a sibling of the checkout or any other path.
+A worktree anywhere else is invisible to the harness that should clean it up, may sit outside what the sandbox can read or authorize, and leaves an entry in `git worktree list` that outlives its directory.
+
+**Whoever opened a worktree removes it when its pull request merges or the work is abandoned**: run `git worktree remove <path>`, then delete the branch.
+`scripts/reauth.sh` checks every registered worktree, so one left behind fails every later run once its `.envrc` falls behind the main checkout's, until somebody removes it.
+On 2026-11-15 that list held one worktree in `/private/tmp` whose directory had already gone and one under `.claude/worktrees/` whose pull request had merged, and the second failed the operator's re-authentication.
+
+Several agents and sessions share the main checkout at once, so its current branch is not yours to assume: run `git branch --show-current`, confirm it, and only then commit.
+A guidance edit that day landed on another agent's branch because the shared checkout had been switched mid-flight.
+
+## Design and scope rules
+
+**New machinery earns its place or it does not ship.**
+A resource, a probe, a check or a verification step is justified only if it (a) serves the application, (b) protects against lockout or data loss, or (c) feeds detection machinery that already exists.
+Everything else is ceremony — cut it while you write it.
+Four questions decide the common cases; all four fired on the one-day pinepods deployment (2026-08-27):
+
+1. **Does an existing dead-man's-switch already alert on this?**
+   Then do not add a step that re-confirms it.
+   A gate on next-morning restic confirmation detected nothing the gate's own alert would not, and the overnight wait held a deployed-but-unmerged branch open — the [last-apply-wins window](apply-workflow.md#concurrent-deployed-but-unmerged-branches-are-last-apply-wins).
+   **The deploy-then-merge gate is workload health, not a backup cycle.**
+2. **Does the helper have exactly one consumer and the app's own lifecycle?**
+   Then it is a second container in the app's pod, not a Deployment plus Service plus DNS name: folding a single-consumer Valkey cache back in deleted two resources and a probe and lost nothing.
+3. **Can this acceptance criterion fail at runtime?**
+   One that can only fail if you mis-edit the files you just reviewed is reading your own diff — delete it.
+   "Port 8042 is unreachable from outside" asserted the absence of config the design never wrote.
+4. **Does a constant encode a count taken from somewhere else?**
+   Re-derive it from that source rather than from your model of it, and confirm it against the live value after the apply.
+   `IMAGE_FLOOR` counts deduplicated images across every container of every keel-annotated workload, so one two-container workload moves it by two.
+
+**A runbook an agent executes is simple steps plus latent sharp edges, and nothing else.**
+A line earns its place if it is a step, or a hazard the agent cannot discover at the moment it fails.
+Anything observable at failure time gets no pre-scripted diagnosis: the agent reads the error then.
+
+**Rigour is calibrated to the stakes, and this is a homelab, not a Mars rover.**
+Keep the checks that prevent lockout or data loss.
+Drop soaks, staged rollouts and the rest of the ceremony, and fix forward when something breaks.
+
+**A design review needs a seat whose only brief is deletion.**
+Brief one reviewer to hunt for machinery that exists to feel rigorous and name both what to delete and what of value is lost, then verify each finding adversarially — tell the verifier that "protects against neither lockout nor data loss" argues **for** the finding.
+That seat found four deletions two other reviewers missed (2026-08-27); the spec or plan's own author cannot fill it.
+
+**An agent must not disable or descope a product feature in the operator's name.**
+Present what it does and its cost, then let the operator choose whether to enable it.
+
+**API cost is capped at the vendor, never in agent code.**
+The operator sets spending limits in each provider's billing dashboard, and that is the whole of the cost control.
+An agent does not add call counts, token allowances, daily budgets, fetch quotas or reservations of its own to bound spend, whether in a spec, a plan, a review finding or code.
+Such limits are hidden policy: they fail silently, they carry exhaustion from one run into the next, and they twice left Hal unable to do its job while every guard stayed green.
+The only limits an agent may add are operational: a timeout or size bound that stops a hang or a runaway from blocking the output the job exists to produce.
+Each one is generous, applies to one run only and is forgotten when the run ends, and when it fires the job says so in its output rather than failing quietly.
+Operator ruling, 2026-10-18, after agents had carried a thirty-two-calls-a-day cap through three specs and a chief of staff had approved it in the operator's name: "api costs are capped at the vendor and stop applying arbitrary, hidden limits".
+
+**An operator ruling beats a review finding.**
+Once the operator has chosen an approach, a finding against it is input for fixing that design, not grounds to reopen the decision.
+Harvest the finding's fixes into the chosen design, and state the contradiction in one sentence only.
+
+## Messages to the operator
+
+**Anything that asks the operator to act follows Simplified Technical English rules.**
+A review request, a runbook step, a question, a pull request body: one instruction per sentence, at most 20 words, imperative and active, every term defined or already in `AGENTS.md`.
+Explanatory prose, the reasons behind a rule, stays in ordinary clear English.
+Operator ruling, 2026-09-06: the operator reviews under time pressure and an instruction that takes two readings is a fault.
+Operator ruling, 2026-09-20: use absolute paths for every file named in messages to the operator, so links are clickable.
+
+**A message to the operator answers "what do I need to know or do", in plain English, and nothing else.**
+This covers every channel an agent writes for the operator to read: a chief-of-staff reply, a Hal email, a heartbeat message, a pull request body.
+Lead with the verdict.
+Then list the items that need the operator, each as what happened, why it matters and what to do.
+Then say what changed since the last message, and close with one line on whether the agent could do its job.
+The agent's own working state stays with the agent: entity ids, sensor values, coverage codes, report hashes, per-candidate rows and hedges about what has not been proven belong in its ledger or log, where triage starts.
+Turn a value into its meaning before it leaves: "replace the monstera sensor battery", not "value=0.0, freshness=unknown".
+Unfinished analysis is not a fact about the estate and does not appear until the agent has a view.
+A quiet day is a verdict and two lines.
+Plain English throughout: no jargon, no codes, no invented terms.
+Operator ruling, 2026-10-17, after the first Hal morning email arrived as 84 lines of diagnostics with the summary at the bottom: the operator read it as unusable, and the fault was a class of message, not one layout.
+
+Hal acts on explicit operator email replies and its standing automatic-update allowlist under each entry's conditions.
+Operator ruling, 2026-11-11: Hal is authoritative over its live profile and learns there; repository copies are snapshots.
+Operator ruling, 2026-11-11: Agents have agency; Hal installs updates on its operator-maintained allowlist under each entry's conditions.
+
+## Publication to third parties
+
+**Nothing ships in the operator's name without explicit approval.**
+Upstream pull requests, issues on third-party trackers, pushes to public forks, and comments on other people's repositories are all publicly attributed to the operator.
+Prepare the work locally — branches, commits, drafted PR and issue text — and present it for review; the operator says when each item is published, one item at a time.
+Merging pull requests in this repo when asked is fine: the gate is third-party visibility, not git mechanics.
+Publishing to the operator's own repositories has standing approval under the 2026-12-12 rulings in `AGENTS.md`.
+
+## Documentation rules
+
+**Documentation, not agent memories.**
+Do not record repo, cluster, or account state in an agent's private memory system — that hides operational knowledge from the operator, from other agents, and from review.
+Anything worth remembering goes in `docs/` or `AGENTS.md`, where it is versioned, diffable and shared.
+This applies to facts about adjacent infrastructure the repo touches (VMs, DNS, Cloudflare account state), not just the manifests themselves.
+It covers the operator's working-style preferences and process rulings too: how the operator wants agents to work is never a private-memory entry, it belongs in `AGENTS.md`, where every session reads it.
+Restated on 2026-09-02 after an agent wrote a preference into its memory store despite this rule.
+
+Documentation belongs in `docs/`, **referenced** from `AGENTS.md` rather than included in it.
+When you learn something operational, write it into the relevant `docs/` file and add a pointer in `AGENTS.md` only if it changes how an agent edits the repo.
+`AGENTS.md` must stay under 30,000 bytes: the Codex harness loads only the first 32,768 bytes of it, and on 2026-12-19 it had grown to 67,448 bytes, so Codex agents never saw its second half.
+
+**Leave the whole file better than you found it.**
+When you edit a document, run a prose-quality pass over all of it, not only the lines you changed.
+Pass that instruction on to any subagent you give documentation work.
+
+**Markdown is not hard-wrapped** (operator ruling, 2026-08-27).
+Write one line per sentence, or per paragraph where a paragraph is one thought; let the editor wrap it.
+A sentence then owns a line in every diff, so a one-word change shows as a one-line change instead of reflowing the paragraph around it.
+This holds for every `.md` file in the repo, `AGENTS.md` included: the whole corpus was reflowed on 2026-08-28, so a hard-wrapped paragraph now reads as a regression.
+The exception is **files that ship to a machine and are read with `cat` or `less`** — apt configuration, systemd units, shell scripts and their comments — which keep the roughly 80-column wrapping they have, because no editor wraps them where they are read.
+No Markdown file is in that set.
+GitHub pull request bodies and comments are the other exception: one line per paragraph there, because GitHub renders a hard line break as a break.
 
 ## Herdr commands
 

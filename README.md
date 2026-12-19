@@ -1,8 +1,6 @@
 # kubernetes_config
 
-Personal Kubernetes configuration for two [Talos Linux](https://www.talos.dev/)
-clusters managed by [Omni](https://omni.siderolabs.com/) — a single-node homelab and a
-three-node VPS control plane:
+Personal Kubernetes configuration for two [Talos Linux](https://www.talos.dev/) clusters managed by [Omni](https://omni.siderolabs.com/) — a single-node homelab and a three-node VPS control plane:
 
 | | Homelab | VPS |
 |---|---|---|
@@ -18,8 +16,11 @@ Applies are deliberately manual and guarded.
 ## Layout
 
 ```
-homelab/          Homelab cluster: talos/ bootstrap/ workloads/ secrets/ health/ backup/
-vps/              VPS cluster, same shape
+homelab/          Homelab cluster: talos/ bootstrap/ workloads/ secrets/ health/ hindsight/ ops/ backup/ ente-image/
+vps/              VPS cluster: talos/ bootstrap/ workloads/ secrets/ ops/ backup/
+hermes-vm/        Files that live on the Hermes VM, not in a cluster
+nut-pi/           Canonical NUT UPS Pi configuration and scripts
+scripts/          Repo-level helpers and the check-* guards
 docs/operations/  Runbooks and cluster documentation — start here
 AGENTS.md         Repo conventions and rules (also loaded by Claude Code via CLAUDE.md)
 Makefile          build / diff / apply per cluster, plus secret and bootstrap helpers
@@ -34,20 +35,18 @@ make diff-homelab               # server-side dry run against the cluster
 make apply-homelab              # apply (asserts the kubectl context first)
 ```
 
-`make help` lists every target. The VPS equivalents are `diff-vps` / `apply-vps`.
+`make help` lists the main targets; the full reference is [`docs/operations/apply-workflow.md`](docs/operations/apply-workflow.md#makefile-targets).
+The VPS equivalents are `diff-vps` / `apply-vps`.
 
-`build-*` targets are **preview only** — their output has secret values masked, so never
-render to a file and apply that file.
+`build-*` targets are **preview only** — their output has secret values masked, so never render to a file and apply that file.
 
 ## Secrets
 
-No secret values live in this repository. Manifests carry `${VAR}` placeholders;
-`.env.tpl` maps those names to `op://` references; and the apply targets resolve them
-per-command through `op run`, so secrets never sit in your shell environment. `.envrc`
-exports only a 1Password service-account token.
+No secret values live in this repository.
+Manifests carry `${VAR}` placeholders; `.env.tpl` maps those names to `op://` references; and the apply targets resolve them per-command through `op run`, so secrets never sit in your shell environment.
+`.envrc` exports only a 1Password service-account token.
 
-See [`docs/operations/apply-workflow.md`](docs/operations/apply-workflow.md) for the full
-mechanism, including the hazards worth knowing before you change it.
+See [`docs/operations/apply-workflow.md`](docs/operations/apply-workflow.md) for the full mechanism, including the hazards worth knowing before you change it.
 
 ## Documentation
 
@@ -60,8 +59,9 @@ mechanism, including the hazards worth knowing before you change it.
 | [vps.md](docs/operations/vps.md) | VPS cluster: workloads, tunnel, Access, backups |
 | [monitoring.md](docs/operations/monitoring.md) | What is monitored, how, and — importantly — what these checks do **not** catch |
 
+The full index, including the Hermes VM, estate updates and agent-team documents, is [`docs/README.md`](docs/README.md).
+
 ## Legacy
 
-`legacy-microk8s/` and `no_longer_used/` are frozen references from the previous microk8s
-cluster. Nothing there is deployed, and nothing new should be added to them; they exist to
-be deleted once nothing is being cross-referenced out of them.
+`legacy-microk8s/` and `no_longer_used/` are frozen references from the previous microk8s cluster.
+Nothing there is deployed, and nothing new should be added to them; they exist to be deleted once nothing is being cross-referenced out of them.
