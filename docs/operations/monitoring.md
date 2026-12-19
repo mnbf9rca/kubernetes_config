@@ -65,7 +65,11 @@ Do not drop one because another "already checks that".
   The 1s default false-positives on a loaded node, turning ordinary disk contention into a restart.
   Every probe in both clusters sets it.
 - Probe the data plane, not a vendor health endpoint: a control-plane endpoint reports on a different process from the one serving your users, and the vendor-documented probe stayed green throughout the 2026-08-18 Pomerium wedge ([homelab-health.md](homelab-health.md#the-probe-target-is-deliberately-not-the-documented-one)).
-- Put no probe of any kind on a backup or quiesce sidecar.
+- Read the endpoint's handler at source before wiring any probe to it.
+  An endpoint that returns 200 unconditionally and puts its verdict in the body detects nothing a restart fixes, yet still times out during a database incident and restarts the single replica for a fault no restart repairs (2026-08-27).
+  Assert on real health fields in the body from a kuma keyword monitor instead.
+- Put no probe of any kind on a sidecar — backup or quiesce container and single-consumer cache alike.
+  Readiness drops the Pod from its EndpointSlice and liveness gets there through `CrashLoopBackOff`, so one sidecar fault takes the application offline; detect a backup fault at the artifact instead.
   See [Why the sidecars have no probes](#why-the-sidecars-have-no-probes).
 
 Defaults, unless a service's entry below says otherwise:
@@ -154,7 +158,7 @@ And because these loops report failure by logging rather than exiting, their res
 All five loops are real files under `vps/workloads/scripts/`, delivered by the `sqlite-snapshot-scripts` `configMapGenerator` in `vps/workloads/kustomization.yaml` and mounted at `/scripts`.
 Four source `sqlite-snapshot-lib.sh`; n8n, karakeep and uptime-kuma share `sqlite-snapshot.sh` outright and differ only in `$SNAPSHOT_DB`.
 Editing one rolls every Deployment that mounts it, and all five use `strategy: Recreate`, so a script edit costs a brief hard-down window for each rather than a rolling update.
-Generated scripts also pass through envsubst, so run `make check-script-substitution` and read the note in `AGENTS.md` before you write a `$VAR` into one.
+Generated scripts also pass through envsubst, so run `make check-script-substitution` and read [the envsubst rule for generated scripts](apply-workflow.md#a-generated-script-never-names-an-envsubst-variable) before you write a `$VAR` into one.
 
 ## Scheduled work
 
@@ -173,6 +177,21 @@ Two of those are the hindsight jobs.
 Its `ttlSecondsAfterFinished` stays at 259200, because at 96 runs a day the history limits (3 successful, 2 failed) reap a finished Job long before the TTL does.
 
 **Neither hindsight CronJob carries a probe of any kind**, like every other scheduled job here.
+
+### The push contract for new scheduled work
+
+**Scheduled work gets a dead-man's-switch, not a probe.**
+Every CronJob sets `timeZone: "UTC"` and `activeDeadlineSeconds` (with `concurrencyPolicy: Forbid`, one hung run silently blocks every later run), plus `startingDeadlineSeconds` where a missed window must be retried rather than dropped.
+**New scheduled work drives an uptime-kuma PUSH monitor, not a healthchecks.io check** (migrated 2026-08-26).
+The live inventory is one call with the read-only API key — the command is under [Checks in the account that this repo does not ping](#checks-in-the-account-that-this-repo-does-not-ping) — and each check's reason for keeping its slot is the table under [healthchecks.io checks](#healthchecksio-checks).
+Never write the count into `AGENTS.md`, because it has drifted twice.
+
+The default contract for a new job is **`up` on exit 0 and `down` otherwise**, from an EXIT trap in the shell runners — the two hindsight jobs, `influx-backup`, `hermes-pull` and both `keel-fresh` jobs — or, in Python, from a module-level `try`/`except` that catches every exception and pushes on the way out, which is what `cloudflare-analytics` does.
+There is **no `/start` equivalent** and none may be invented: a push is a heartbeat carrying a status, so `activeDeadlineSeconds` is the whole of the hang bound and the monitor's interval plus retry is the silence bound.
+
+Two jobs deliberately push **nothing** on some runs and that must not change: `ingest-freshness` pushes only when both buckets are fresh, because a `down` on a stale bucket would trade a 36-hour tolerance for a 6-hour one on a signal that depends on the operator syncing a watch; and `update-watch` pushes nothing on an indeterminate run, because "I could not read GitHub" is neither a success nor a failure.
+`jottacloud-backup` is success-only too, but for a third reason — the request comes from an image this repo does not build.
+Per-monitor settings: [uptime-kuma.md](uptime-kuma.md#push-monitors).
 
 ### The restic ping wrapper
 
@@ -543,6 +562,9 @@ After that they split three ways:
 - **`ingest-freshness`, both hindsight jobs, `cloudflare-analytics` and both `keel-fresh` jobs** emit nothing of variable length at all, so the question does not arise for them.
 
 Read that as one rule with three outcomes rather than three rules.
+`AGENTS.md` carried a different account of `update-watch` until December 19, 2026: that the tokens it sacrifices are its two fixed-width threshold literals, and that its variable-length token is the `next=` action, protected in third place.
+Read the runner before relying on either account.
+Either kind of message travels with the alert to every notification transport its destination has configured, a list nobody has enumerated on either side.
 
 Everything that used to be a body line is now printed to the pod log as well — the shell runners as a `detail:` line from the exit trap, the Python jobs as a `heartbeat message (full):` block — so nothing was lost, it moved.
 **Read the pod log first**; the heartbeat history is the fallback, not the record.

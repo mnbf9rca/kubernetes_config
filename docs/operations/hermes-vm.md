@@ -21,12 +21,20 @@ Nothing under `hermes-vm/` is scheduled by systemd any more — the `systemd/` d
 Application updates never run on a schedule at all.
 The `hal` profile also carries four agent-authored systemd timers that this repository does not own — see [Topology: what runs where](#topology-what-runs-where).
 
+Scheduled scripts run as hermes `no_agent` cron jobs: daily liveness and weekly sandbox refresh in default, thirty-day closed-report cleanup in security_reviewer, and the 09:00 house check in hal.
+Hal's requested timed restarts also use profile-owned no-agent one-shots.
+The liveness check is read-only; sandbox refresh derives each profile image and removes only idle stale containers.
+The worker-only security_reviewer uses its own signed derived image, staged community skills and scoped tooling-request plugin; operation and the owed HAL report bind are documented in [Security reviewer operation](#security-reviewer-operation).
+**Nothing mechanical guards runbook prose**, which is why its disclosure rules are written into the steps they govern rather than referenced.
+
 ## Application updates
 
 “Update Hermes” includes **core, the bundled dashboard, gateway Webapp and plugins**.
 Use the upstream `hermes update` route for core; keep its official-install **implicit stable** default.
 An official install ahead of stable waits for a later release instead of rolling back.
 Do not set an explicit stable channel or advance core with `git pull`.
+Bundled plugins move with core; update every non-bundled plugin through `hermes plugins update`, accepting only a safe scan verdict and verifying every affected profile.
+Complete the maintenance and the runtime verification below together.
 There is no scheduled application updater.
 
 Read every intervening stable core release note before opening the window.
@@ -507,7 +515,12 @@ make check-vm-scripts
 ```
 
 This VM-script guard runs in no preflight or schedule. The two image workflows cover InfluxDB MCP and reviewer-image inputs; neither runs this guard for installed VM scripts.
+`AGENTS.md` counted three image workflows on December 19, 2026 — MCP, Ente and reviewer-image inputs — and none of them runs this guard either.
 Run this guard before installing repository-owned VM scripts.
+The files under `hermes-vm/` are not rendered by kustomize, so `make check-script-lint` cannot see them: `make check-vm-scripts` is their guard, and it is `shellcheck -s sh` over every `*.sh` under `hermes-vm/scripts/` plus `scripts/check-ping-bodies.py hermes-vm`.
+The scripts it covers are the daily alive check; since 2026-08-29 the weekly docker-sandbox refresh; and since 2026-08-31 `hermes-profile-docker-setup.sh`, which is run by hand per new profile and is on no schedule.
+The same target also checks `nut-pi/scripts/`, including the `hc-mail` routing test.
+Run it by hand after touching machine scripts, and before copying them to their host.
 It shellchecks all shell scripts under `hermes-vm/scripts/` — `hermes-app-alive.sh` from step 2, `hermes-sandbox-refresh.sh` from step 6, and `hermes-profile-docker-setup.sh` from [step 7](#7-pin-the-docker-terminal-backend).
 
 ### 2. Install the daily check's script

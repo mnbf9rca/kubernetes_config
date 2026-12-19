@@ -47,6 +47,95 @@ An open Renovate pull request with a failed check therefore needs attention.
 Read the failed check before taking further action.
 Do not merge past a failed or pending check.
 
+## Status checks and the image workflows
+
+**Read a PR's status checks before merging it, and treat a check that has not reported as a refusal.**
+`renovate.json` sets `minimumReleaseAge` to `3 days`, so every Renovate pull request carries a `renovate/stability-days` check that is `PENDING` until the release is three days old.
+The check is the whole of the stability policy — nothing on the repository enforces it — so merging past a `PENDING` one silently discards the wait the policy exists to impose.
+Read it, for any PR, with:
+
+```sh
+gh pr view <n> --repo mnbf9rca/kubernetes_config --json statusCheckRollup
+```
+
+A `PENDING` or failing check means the pull request is not this session's work: leave it open and say so at the close.
+Deploy-then-merge does not override this — a pull request can be applied and healthy and still be too young to merge.
+
+This repository runs three image workflows.
+
+`.github/workflows/influxdb-mcp-image.yml`: on a pull request it builds the InfluxDB MCP image from `homelab/health/mcp/`, asserts the added tool is registered, and pushes and signs it as `sha-<head sha>`; the merge then verifies that signature and promotes the same digest to `stable`.
+So a pull request touching those inputs carries three checks — `changes`, `lint` and `build` — and they are the whole of that change's review.
+Renovate's own build-inputs pull requests **automerge** once those three and the stability wait have passed, so nobody normally sees one; what a failed automerge leaves behind is an open Renovate pull request with a red check, and that is the thing to read.
+
+`.github/workflows/ente-export-image.yml` reports `ente-changes` and `ente-build` on every PR and tests the Ente CLI and Kopia runner when inputs change.
+Renovate automerges the Ente CLI and other Ente image inputs after green checks and the routine three-day wait.
+On merge, `ente-promote` verifies the signed PR digest and tags it `latest` for the next CronJob run.
+
+`.github/workflows/hermes-security-reviewer-image.yml` builds and tests the reviewer sandbox as UID/GID 1000 in a login shell, signs its PR digest and promotes that same digest when the pull request merges.
+Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once those three checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`.
+Delivery and rollback: [the reviewer-image runbook](hermes-vm.md#security-reviewer-sandbox-image).
+
+Other PRs still report the changes/lint checks; image builds skip when their inputs are unchanged.
+Read every reported check before merge.
+
+The repository accepts squash merges only, so the merge command is `gh pr merge <n> --squash --delete-branch`.
+
+## Renovate scope and digest pinning
+
+**Every workload on both clusters floats unless no floating channel exists.**
+Use the full keel annotation set on floating Deployments, DaemonSets and StatefulSets, including keel itself on `latest`.
+Numeric streams such as `2`, `v3`, `pg17`, `16-alpine`, `17-alpine` and `3-alpine` are floating channels.
+Set `imagePullPolicy: Always` on every floating container; omit keel annotations from Jobs and CronJobs.
+The only repo-owned runtime image pin is `alpine/k8s`, which has no floating channel and receives Renovate proposals.
+Talos, Kubernetes and homelab remote-base bundles remain interactive updates a few times a year through `/update-estate`.
+The guard that enforces this is [`check-renovate-scope`](apply-workflow.md#check-renovate-scope-one-container-one-update-mode).
+
+**Every pinned image in both clusters is inside Renovate's scope, and keeping it that way is a standing obligation.**
+`renovate.json` scopes the Kubernetes manager to `homelab/**` and `vps/**`; `alpine/k8s` receives version and digest proposals.
+Two kinds of image sit outside that, and the guard treats them differently.
+An image from a **remote base** is named by no file here, so nothing can edit the reference — it moves only when the base's own ref moves.
+`check-renovate-scope` prints those as advisories.
+That is not the same as unreachable: `vps/bootstrap/local-path/kustomization.yaml` pins its base as `?ref=v0.0.37`, which the `kustomize` manager parses, so Renovate proposes that bump even though the image itself is still reported advisory.
+An image **embedded inside another resource** — local-path-provisioner ships its helper Pod as a block scalar in a ConfigMap — the guard cannot see at all, so it says nothing about it: silence, not an advisory.
+Everything else hard-fails, so a new pinned image that nothing is configured to watch cannot reach a cluster.
+
+**In scope is not the same as watched, and `check-renovate-scope` only proves the first.**
+The guard's claim is structural — this image is named by a file inside `kubernetes.managerFilePatterns` and outside `ignorePaths` — and that claim stays true while the lookup behind it fails.
+Both keel images were the case on 2026-08-28: correctly scoped and then digest-pinned, but reported as `Failed to look up docker package ghcr.io/keel-hq/keel: no-result` on the dependency dashboard.
+Nothing could have proposed a keel advisory, and every guard was green.
+Finding such a failure is no longer a manual read: since August 28, 2026 the daily `update-watch` job parses the **dependency-lookup warning block** on the Renovate dependency dashboard issue and pushes `verdict=renovate-lookup-failed`.
+The residual is acting on it — the alert carries a count, never the package names, so open that block when it fires, and never read a passing `check-renovate-scope` as evidence that a bump would arrive.
+The guard does not evaluate package-rule enablement or prove that a lookup succeeds.
+
+**`pinDigests` is on at the top level and off on the keel-managed trees, and that split is load-bearing.**
+`pinDigest` is an updateType that fires on any Docker dependency without a digest, **floating tags included**, so top-level `pinDigests` over the widened scope would have Renovate propose "Pin Docker digests" against the images keel owns.
+Merging one recreates the pinned-tag-with-keel-annotations state this whole arrangement abolishes, and leaves keel rewriting the live digest every six hours against a repo holding a different one — so `make diff-homelab` reports a changed Deployment forever.
+The first `packageRule` turns it off for `homelab/**/*.yaml` and `vps/**/*.yaml`; the `alpine/k8s` rule restores digest pinning.
+Extend that rule when adding a floating workload outside those paths.
+A Kubernetes-only `matchCurrentValue` rule disables Renovate updates for floating channels, including PostgreSQL major streams.
+MCP build inputs retain automerge after their checks and stability wait; no monthly schedule remains.
+
+## An image tag is not always the whole version
+
+**Ask what the image installed into the data.**
+A container image bump replaces the binary and nothing else.
+Anything the software wrote *into its own data* on first start keeps the version it was written with, and no image bump moves it.
+A PostgreSQL extension is the case this estate has: `pgvector` ships its shared library in the image, but the `vector` entry in `pg_extension` keeps whatever `CREATE EXTENSION` recorded, and only `ALTER EXTENSION ... UPDATE` moves it.
+Hindsight ran the 0.8.6 library against a 0.8.1 catalog entry for as long as nobody looked.
+The same shape applies to any in-database component versioned separately from its image, and to on-disk schema versions generally.
+When a stateful image moves, ask what version the data claims, and compare the two:
+
+```sh
+kubectl -n <ns> exec deploy/<db> -c postgres -- psql -U <user> -d <db> -tAc \
+  "SELECT extname, extversion FROM pg_extension;"
+```
+
+Then find out whether the gap matters before acting.
+**Read the vendor's own manifests first** — an upstream that pins the component tells you the pin is deliberate, and an upstream that floats it tells you the version is not load-bearing.
+For a PostgreSQL extension, the upgrade scripts settle it: an empty script means the release changed only the library, so the fix is already live and the update is a relabel.
+Record which of the two it was, because the next reader inherits the same question.
+The worked case, the command and the estate's decision on it are step 5 of the upgrade runbook in [hindsight.md](hindsight.md).
+
 ## When to run a session out of band
 
 Run a session immediately when an advisory in FreshRSS's `security` category names a component this estate runs.

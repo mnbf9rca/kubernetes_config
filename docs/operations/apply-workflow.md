@@ -18,6 +18,9 @@ Targets that need secrets are split in two: a **public target** that runs the pr
 Because the token itself lives in the shell environment once direnv has exported it, `op run` — and so every build, diff and apply target — works from **any directory in that shell, git worktrees included**.
 There is no need to avoid worktrees for work that needs `op` (operator ruling, 2026-08-27).
 direnv keys its allow record on path *and* content, though, so a fresh worktree's committed `.envrc` starts unallowed: if direnv reports `.envrc is blocked` on entering one, run `direnv allow` there once.
+After creating a worktree for an agent, run `scripts/reauth.sh` from the main checkout to authorize it before opening the agent's tab.
+Non-interactive shells such as Codex's `zsh -lc` have no direnv hook: they must inherit `OP_SERVICE_ACCOUNT_TOKEN` when the agent starts and run `scripts/reauth.sh --seat`.
+If the token is absent, stop and restart the agent from a shell where direnv has loaded; re-evaluating `.envrc` per command can trigger 1Password desktop prompts without fixing the agent's environment.
 
 Why this shape:
 
@@ -94,6 +97,37 @@ The mechanism block above `diff-homelab` in the `Makefile` sets out what each on
 One consequence worth knowing: a changed Secret prints `*** (before)` / `*** (after)`, so the diff tells you **that** it changed and never **what** it changed to.
 The server-side comparison and the apply both use the real value.
 To confirm a specific secret landed, read it back with `kubectl -n <ns> get secret <name> -o jsonpath=...`.
+
+### An agent reads a diff through a filter
+
+**An agent reads a diff through a filter, because its terminal is a transcript.**
+Two standing rules collide on `diff-*`: read every resource the diff names, and never print a resolved secret.
+An agent's terminal output is a conversation transcript that persists, so the human rule "read it on screen and move on" does not carry over.
+
+Two mechanisms already do the protecting, and neither of them is the filter.
+`kubectl diff` redacts a v1 Secret's `data` itself — `--show-secrets` defaults to false and no target here passes it — so a changed Secret prints `*** (before)` / `*** (after)` and never its values; the `stringData` manifests in this repo are covered too, because the comparison runs on server-side objects where `stringData` has already been folded into `data`.
+`op run` masks verbatim plaintext everywhere else in the stream.
+The residual is secret material that is neither: encoded or JSON-escaped, and carried by a resource that is not a Secret.
+The pipelines below are a reading aid and a second line of defence, not the protection.
+
+To get the resource list, which is what the `/update-estate` skill's read-the-diff gate is actually about:
+
+```sh
+make diff-homelab 2>&1 | grep -E '^diff -u -N' | sed -E 's#.*/(LIVE|MERGED)-[0-9]+/##' | awk '{print $NF}' | sort -u
+```
+
+An empty list means the tree agrees with the cluster only if the guards' `OK:` lines went past first — `2>&1 | grep` discards a guard's failure text and the pipe discards make's exit status — so on an empty list re-read it through the masking pipeline below, which passes error text through.
+To read the body, with long base64-looking values masked:
+
+```sh
+make diff-homelab 2>&1 | sed -E 's/^([-+ ]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]+)[A-Za-z0-9+/=]{24,}[[:space:]]*$/\1<redacted-base64>/'
+```
+
+Two things that mask does not do: it does not touch a value shorter than 24 characters, and it only sees a single `key: value` line, so a block-scalar payload such as the `last-applied-configuration` annotation passes through untouched.
+It leaves image references intact, because every image reference in this repo carries a tag or an `@sha256:` digest and so misses the pattern — by convention, not by guarantee.
+Neither command redirects, and neither may be changed into one.
+When a session's tooling refuses either pipeline — the worktree Bash guard did so on 2026-09-02 — read every resource the list names directly instead: the live object with `kubectl get <kind> <name> -n <ns> -o yaml`, plus the branch diff for the file that renders it.
+Never skip the read, and never redirect to a file.
 
 ### Historical: `op inject` resolved commented lines
 
@@ -238,6 +272,7 @@ These scripts run under busybox ash (`restic/restic`, `alpine/k8s`) and dash.
 `-s bash` would suppress SC3040 and the whole SC3xxx portability family, which are the findings that matter here: a bashism in an ash container is a backup job failing at 03:00, not a style nit.
 `-s` overrides the shebang, which is the point.
 The deliberate `# shellcheck disable=` directives in the scripts are honoured as written.
+Two rules follow when working on a script: never "fix" a finding by switching the check to `-s bash`, and if a warning is genuinely wrong add a narrow `# shellcheck disable=SCxxxx` **with a stated reason**, as the existing ones do.
 
 **Upstream findings are advisory.**
 `local-path-config`'s `setup`/`teardown` keys really do run on the node, so they are linted and reported — but they come from a remote base and cannot be fixed here, only forked.
@@ -309,6 +344,8 @@ Jobs and CronJobs may float without keel, regardless of their namespace or workl
 The guard checks this policy for every repo-owned floating container, init containers included: an omitted policy defaults to `Always` for `latest` or an untagged image, and `IfNotPresent` otherwise.
 An explicit `IfNotPresent` on `latest` fails too; immutable pins and remote-base advisories retain their existing treatment.
 The guard checks annotation names, not their values.
+The Job and CronJob exception exists because every run starts a fresh pod that re-pulls the tag, which is why `jottacloud-backup` is legal on `:latest` with no annotations and needs no written exemption.
+A `packageRule` alone does **not** widen scope, and the guard does not evaluate package-rule enablement.
 
 Renovate disables updates for the selected floating channels with a Kubernetes-only `matchCurrentValue` rule, preserving PostgreSQL major streams.
 Digest pinning is off for `homelab/**/*.yaml` and `vps/**/*.yaml`, with an override for `alpine/k8s`.
@@ -445,8 +482,144 @@ So decide it by the mechanism rather than by the list:
 
 > A resource that is **absent from the immediately-preceding diff** and whose **re-run diff is also empty** is a patch the server converges away, not drift.
 
-A resource the diff *does* name is a real change, and the concurrent-branch rule in `AGENTS.md` applies to it: prove which branch deployed it before you accept it.
+A resource the diff *does* name is a real change, and the [concurrent-branch rule](#concurrent-deployed-but-unmerged-branches-are-last-apply-wins) applies to it: prove which branch deployed it before you accept it.
 Do not go enumerating the class by experiment — the membership moves with every apply, and the rule above does not.
 
 A `restic-init` Job named as a **create** in a `diff-homelab` or `diff-vps` taken more than 24 hours after the last apply is neither drift nor a revert.
 Both clusters set `ttlSecondsAfterFinished: 86400` on that Job, so it is garbage collected a day after it completes and the next diff proposes it again; its script is a no-op when the repository already exists.
+
+## Branch, apply and merge discipline
+
+The short forms of these rules are in `AGENTS.md`; the reasons and the incidents behind them are here.
+
+### Deploy, then merge
+
+A PR branch is applied to the cluster and verified healthy **before** the PR merges: `master` records what has been successfully deployed, never intent.
+Apply from the branch checkout (the preflight guards still run), confirm the workload is healthy and checks have passed, then the chief of staff merges.
+Never merge-then-apply.
+Documentation changes merge after review and passing checks, by the chief of staff.
+**The deploy-then-merge gate is workload health, not a backup cycle.**
+Deploy-then-merge does not override the [status-check rule](estate-updates.md#status-checks-and-the-image-workflows) — a pull request can be applied and healthy and still be too young to merge.
+
+Apply targets assert the kubectl context first (`check-context` / `check-vps-context`).
+Never bypass them.
+
+### Rebase before every commit
+
+**A branch held open across a session is rebased onto a freshly fetched `origin/master` before every commit to it, not only before an apply.**
+A branch that lacks a commit presents its absence as a deletion, so a stale branch is a revert of everything merged since it was cut — documentation-only branches included, because merging one still rewrites the files it is behind on.
+The rebase-before-apply rule does not cover this: a branch that never reaches a cluster still reaches `master`.
+The check is one command, read before you commit and again before you merge:
+
+```sh
+git fetch origin && git diff --stat origin/master..HEAD
+```
+
+The fetch is half the check, not a formality: `origin/master` is a remote-tracking ref that advances only on a fetch or a pull, so against a stale one the two-dot diff can only ever name the branch's own files and the check passes green on a branch that is eleven merges behind.
+A `git rebase origin/master` on that same stale ref is a no-op for the same reason.
+It must name only the files that branch exists to change.
+Any other file is a revert until proven otherwise, exactly as in `make diff-<cluster>`.
+On 2026-08-28 a findings branch held open across one session drifted eleven merges behind, and its diff named 22 workload files it had never touched.
+
+### Concurrent deployed-but-unmerged branches are last-apply-wins
+
+**Concurrent deployed-but-unmerged branches are last-apply-wins on shared files.**
+An apply reconciles the whole rendered tree, so every file the applying branch does not carry is reset to that branch's version — another branch's already-deployed change included, silently, with every job still green.
+On 2026-08-24 an apply from a branch cut from `master` reverted the deployed restic gate, and that night's backup verified without it.
+So before **any** apply, the branch must already contain every other deployed-but-unmerged change: `git fetch origin`, rebase onto `origin/master`, **and** check the open pull requests for another that is deployed and touches the same files.
+`make diff-<cluster>` names every resource the apply would change — read that list first, and treat a resource the branch never touched as a revert until proven otherwise.
+
+## Secrets, identifiers and the honesty box
+
+### This repo is public
+
+Never commit plaintext secret values: `${VAR}` placeholders only, and Secret manifests under `*/secrets/` contain nothing else.
+Never write the Omni service URL, sign-in identity, or any other credential-adjacent value into a committed file — reference it as an `op://` path and read it at run time.
+
+A new secret placeholder takes the [four edits](#adding-a-secret-is-four-edits-not-three); use the `VPS_*` lists in the `Makefile` for VPS vars.
+No `direnv reload` is needed for a value — `op run` resolves references per command; reload only after changing `OP_SERVICE_ACCOUNT_TOKEN` itself.
+
+When creating 1Password items with `op item create`, explicitly type the fields: a bare `field=value` defaults to **concealed**, so mark non-secret fields (emails, IDs, UUIDs, hostnames) as `field[text]=value` and keep only actual secrets concealed.
+Wrongly-concealed non-secrets make the vault harder to debug; visible secrets are worse.
+
+### Secret disclosure and the honesty box
+
+If you (human or agent) expose a real secret value anywhere it doesn't belong — terminal output, an agent report/transcript, chat, a log or scratch file — do two things immediately: (1) tell the operator in your next message, and (2) append a row to `secrets-to-rotate.md` at the repo root identifying the secret by its `op://` reference or k8s secret/key, how it was disclosed, and by whom.
+Identifiers only — never the value.
+Err on the side of logging: a false-positive row costs one unnecessary rotation; a silent disclosure costs the assumption of confidentiality.
+This applies even when the exposure feels harmless (short-lived token, local-only transcript, immediately-cleared scrollback).
+A suspected exposure is not a reason to stop work: log it, say so, and carry on.
+Before you open a pull request, read the whole diff against master (`git diff origin/master...HEAD`) for secret values — tokens, passwords, private keys, the 1Password service-account token.
+Name anything you find in the pull request body, and add the honesty-box row.
+
+### A secret is not an identifier
+
+**Know the difference between a secret and an identifier.**
+Conflating them wastes rotations, clutters the honesty box, and — worse — makes agents refuse to log or print things that are perfectly fine, which hides real diagnostics.
+Three tiers:
+
+1. **Secrets grant access.**
+   Tokens, passwords, private keys, API keys, session cookies, the 1Password service-account token.
+   Disclosure means honesty box **and** rotation.
+2. **Spam-target identifiers grant no access but let a stranger cause a nuisance.**
+   healthchecks.io ping UUIDs and uptime-kuma push tokens are the cases that matter here: anyone holding one can report a heartbeat and mask a genuine failure, but gains no other access.
+   Keep them out of this public repo (`op://` reference only) and type them `[text]` in the vault — but a transcript or a pod log is **not** a disclosure, they need **no rotation**, and they get **no honesty-box row**.
+   This has been ruled three times.
+   `jottacloud-backup`'s own image prints its push URL to the pod log on every run: same tier, no action.
+3. **Ordinary identifiers are not sensitive at all.**
+   Restic repository URIs, B2 and InfluxDB bucket names, Cloudflare zone IDs, PVC UUIDs, namespaces, FreshRSS usernames, hostnames.
+   They grant nothing and enable nothing.
+   They are fine in pod logs, in ping bodies and in agent output.
+   Keep the account-identifying ones out of committed files; otherwise leave them alone.
+   When in doubt ask "what can someone *do* with this?" — not "does it look secret?".
+
+**`ENVSUBST_VAR_NAMES` membership is not a secrecy classification.**
+`RESTIC_REPOSITORY` and the bucket names are on that list because envsubst would *substitute* them into a rendered ConfigMap, which is a mechanical hazard, not because the values are secret.
+Do not infer sensitivity from that list.
+
+## Guard rules for manifests and scripts
+
+Each rule below has a guard in the preflight; the guard's own mechanics are under [Makefile targets](#makefile-targets).
+
+### One-shot Jobs set `ttlSecondsAfterFinished`
+
+A Job's `spec.template` is immutable, so a completed Job that is never garbage collected pins the version of itself that ran.
+The next apply that changes it fails with `field is immutable`, and since `kubectl apply` continues past a failed resource and reports only through its exit code, the failure is quiet: everything else applies and the Job silently does not.
+The homelab `restic-init` Job lacked the field, survived from 2026-04-11 to 2026-08-20, and broke `diff-homelab` and `apply-homelab` for four months.
+Deleting the stale Job is the recovery; the TTL is the prevention.
+`make check-job-ttl` enforces it across both clusters, and `diff-*`/`apply-*` run the per-cluster variant as a preflight, so it cannot be forgotten.
+Jobs *generated by a CronJob* are exempt and the check ignores them: each run gets a unique name, so they never collide, and pile-up is bounded by `successfulJobsHistoryLimit`.
+
+The composition of that preflight, and why three of its five per-cluster guards are render-based, is set out under [`check-renovate-scope`](#check-renovate-scope-one-container-one-update-mode); the preflight runs on all four of `diff-homelab`, `apply-homelab`, `diff-vps` and `apply-vps`.
+Keep the render-based distinction when editing either guard list.
+`make check-workflows` — actionlint with shellcheck over `.github/workflows/` — is deliberately **not** in that preflight, because a workflow renders nothing and reaches no cluster; it runs in the workflow's own `lint` job on every push and pull request, and by hand.
+
+### A deliberate copy across the two clusters is enforced
+
+**A deliberate copy of a file across the two clusters must be enforced, not just commented.**
+`homelab/ops/` and `vps/ops/` hold the same `keel-fresh` runner and CronJob twice, because kustomize will not read a generator source outside its own root and because the alternative puts a VPS kubeconfig inside a homelab pod.
+The invariant is **edit them together**, and the two comments saying so — both in the VPS copies; neither homelab file carries the instruction — have never stopped anybody: a fix applied to one cluster and not the other is a dead-man's-switch that has quietly stopped switching on the cluster nobody looked at.
+`make check-keel-fresh-parity` enforces it by masking a short, stated list of sanctioned differences — the copy notes, `IMAGE_FLOOR`, the schedule, the monitor name, the two paths, the `nodeSelector`, the 1Password vault path, the token variable — and requiring the rest to be identical.
+Editing either copy means editing both; genuinely per-cluster behaviour means a new rule in that guard, in the same commit, with its reason written down.
+Every rule's span is **bounded to comment lines plus the line it names**: an earlier `IMAGE_FLOOR` rule used `.*?` across newlines and silently swallowed executable shell inserted above the assignment, which `check-script-lint` cannot catch either because the insertion is valid `sh`.
+Keep that property when adding a rule.
+**It has no per-cluster half**, so a divergence in the VPS copy blocks `apply-homelab` too; the ruling behind that is under [`check-renovate-scope`](#check-renovate-scope-one-container-one-update-mode).
+Any future copied pair should get the same treatment rather than a third comment.
+
+### Logic lives in a script file
+
+**Logic lives in a script file, never in an inline YAML string.**
+Anything with branching, parsing or loops goes in a real file under a `scripts/` path and reaches the cluster through a `configMapGenerator`, as `homelab/health/scripts/cloudflare-analytics-ingest.py` does.
+A file can be imported, unit-tested, linted and diffed line by line; a 600-line block scalar can do none of those, and reviewing one means extracting it by hand first.
+Two things the generator needs: set `namespace:` on the generator entry (kustomize only rewrites a name reference when referrer and referent agree on namespace — omit it and the ConfigMap lands in `default` *and* the workload keeps pointing at the unsuffixed name), and leave the content-hash suffix ON, so editing a script rolls the workload that mounts it.
+Short straight-line `sh`/`kubectl` still belongs inline: the rule is about logic, not length.
+
+### A generated script never names an envsubst variable
+
+**A generated script must never name an `ENVSUBST_VAR_NAMES` variable.**
+Generator files ride the same stream as every manifest, so envsubst rewrites them — and it substitutes the **bare `$NAME`** form, not just `${NAME}` (verified).
+The homelab allowlist holds `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `B2_ACCOUNT_ID` and `B2_ACCOUNT_KEY`, which are exactly the names restic reads, so `echo "repo at $RESTIC_REPOSITORY"` in a script publishes the real B2 URL inside a **ConfigMap**; `$RESTIC_PASSWORD` publishes the repository password in plaintext.
+No placeholder survives, so `check-placeholder-coverage` sees nothing.
+`make check-script-substitution` is the guard, and `diff-*`/`apply-*` run the per-cluster variant as a preflight, alongside `check-ping-bodies`.
+If a script needs such a value, indirect it: give the container a differently named env var (`secretKeyRef` for a secret) and use that name in the script.
+For the same reason, **do not share one script between the two clusters** when it touches restic: the VPS names are `VPS_`-prefixed and the homelab ones are not, so a shared file is safe under one tree and leaking under the other.
