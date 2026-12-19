@@ -74,7 +74,7 @@ Renovate's own build-inputs pull requests **automerge** once those three and the
 
 `.github/workflows/ente-export-image.yml` reports `ente-changes` and `ente-build` on every PR and tests the Ente CLI and Kopia runner when inputs change.
 Renovate automerges the Ente CLI and other Ente image inputs after green checks and the routine three-day wait.
-On merge, `ente-promote` runs.
+On merge, `ente-promote` promotes the signed digest as described under Update ownership.
 
 `.github/workflows/hermes-security-reviewer-image.yml` builds and tests the reviewer sandbox as UID/GID 1000 in a login shell, signs its PR digest and promotes that same digest when the pull request merges.
 Its jobs are `sandbox-changes`, `sandbox-build` and `sandbox-promote`; image automerge is on: Renovate merges a reviewer-image pull request once those three checks and the seven-day stability wait have passed, and `sandbox-promote` then promotes the digest to `stable`.
