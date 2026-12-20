@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ente-photos
+spec:
+  # PV and PVC capacity is nominal. The 5T ZFS quota on tank/largeappdata/ente-photos enforces the limit.
+  capacity: { storage: 2400G }
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    name: photos
+    namespace: ente-export
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: ente-photos-nfs
+    volumeAttributes:
+      server: "10.10.10.1"
+      share: /tank/largeappdata/ente-photos
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: photos
+  namespace: ente-export
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  resources: { requests: { storage: 2400G } }
+  volumeName: ente-photos
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: state
+  namespace: ente-export
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: { requests: { storage: 10Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kopia
+  namespace: ente-export
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: { requests: { storage: 10Gi } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ente-export
+  namespace: ente-export
+spec:
+  suspend: false
+  schedule: "15 5 * * *"
+  timeZone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 21600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: ente-export
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1999
+            runAsGroup: 1999
+            seccompProfile: { type: RuntimeDefault }
+          initContainers:
+            - name: export
+              image: ghcr.io/mnbf9rca/ente-export:latest
+              imagePullPolicy: Always
+              args: [export]
+              resources:
+                requests: { cpu: 250m, memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              env:
+                - { name: ENTE_CLI_HOME, value: /state }
+              envFrom:
+                - secretRef: { name: ente-vault }
+                - secretRef: { name: ente-push }
+              volumeMounts:
+                - { name: photos, mountPath: /pool }
+                - { name: state, mountPath: /state }
+          containers:
+            - name: backup
+              image: ghcr.io/mnbf9rca/ente-export:latest
+              imagePullPolicy: Always
+              args: [backup]
+              resources:
+                requests: { cpu: 250m, memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              env:
+                - { name: KOPIA_CONFIG_PATH, value: /kopia/repository.config }
+                - { name: KOPIA_CACHE_DIRECTORY, value: /kopia/cache }
+                - { name: KOPIA_LOG_DIR, value: /kopia/logs }
+              envFrom:
+                - secretRef: { name: ente-backup }
+                - secretRef: { name: ente-push }
+              volumeMounts:
+                - { name: photos, mountPath: /pool, readOnly: true }
+                - { name: kopia, mountPath: /kopia }
+          volumes:
+            - name: photos
+              persistentVolumeClaim: { claimName: photos }
+            - name: state
+              persistentVolumeClaim: { claimName: state }
+            - name: kopia
+              persistentVolumeClaim: { claimName: kopia }

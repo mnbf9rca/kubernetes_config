@@ -66,6 +66,16 @@ JOTTACLOUD_KUMA_TOKEN=op://Homelab/jottacloud-backup/kuma-push-token
 JOTTACLOUD_ARCHIVE_KUMA_TOKEN=op://Homelab/jottacloud-archive/kuma-push-token
 HEALTHCHECK_UUID=op://Homelab/jottacloud-backup/HEALTHCHECK_UUID
 
+# Ente export
+ENTE_B2_BUCKET=op://Homelab/ente-export/B2_BUCKET
+ENTE_B2_ENDPOINT=op://Homelab/ente-export/B2_ENDPOINT
+ENTE_B2_REGION=op://Homelab/ente-export/B2_REGION
+ENTE_B2_KEY_ID=op://Homelab/ente-export/S3_ACCESS_KEY
+ENTE_B2_KEY_SECRET=op://Homelab/ente-export/S3_SECRET_KEY
+ENTE_KOPIA_PASSWORD=op://Homelab/ente-export/KOPIA_PASSWORD
+ENTE_CLI_VAULT_KEY=op://Homelab/ente-export/ENTE_CLI_VAULT_KEY
+ENTE_KUMA_TOKEN=op://Homelab/ente-export/kuma-push-token
+
 # health namespace — uptime-kuma push tokens
 HEALTH_KUMA_BACKUP_TOKEN=op://Homelab/health-healthchecks/backup-kuma-push-token
 HEALTH_KUMA_CLOUDFLARE_TOKEN=op://Homelab/health-healthchecks/cloudflare-kuma-push-token

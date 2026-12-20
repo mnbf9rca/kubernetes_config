@@ -212,6 +212,7 @@ Use it only for secrets that genuinely can't be single-line; everything else flo
 | `build-homelab` | `kustomize build homelab/ \| envsubst` to stdout under `op run`. **PREVIEW ONLY — secret values are masked.** No cluster contact. Never redirect this to a file and apply it |
 | `diff-homelab` | Same pipeline into `kubectl diff`, inside the `op run` child (real values, printed diff masked) |
 | `apply-homelab` | Same pipeline into `kubectl apply` with real values, after the guards above |
+| `ente-login` | [Private Ente login and renewal](#ente-login) on the homelab |
 | `create-jotta-secret` | Imperative Secret creation for jottacloud-backup (multi-line rclone config) |
 | `create-jotta-archive-secret` | Fail-closed Secret creation for Archive; resolves and validates every field before applying the multi-line rclone config |
 | `apply-talos` | envsubst + `omnictl apply` over `homelab/talos/machineconfig-patches/*.yaml`, under `op run` with `_assert-vars` first. |
@@ -616,3 +617,12 @@ No placeholder survives, so `check-placeholder-coverage` sees nothing.
 `make check-script-substitution` is the guard, and `diff-*`/`apply-*` run the per-cluster variant as a preflight, alongside `check-ping-bodies`.
 If a script needs such a value, indirect it: give the container a differently named env var (`secretKeyRef` for a secret) and use that name in the script.
 For the same reason, **do not share one script between the two clusters** when it touches restic: the VPS names are `VPS_`-prefixed and the homelab ones are not, so a shared file is safe under one tree and leaking under the other.
+
+## Ente login
+
+1. Open a private terminal in the deployed checkout. Select `cynexia-homelab`. Run `make ente-login`. Do not record the terminal.
+2. Wait for active jobs to finish. Enter your Ente email address and password at the prompts. Enter any requested email or authenticator code. For a passkey, open the displayed link in your browser, finish sign-in and press Enter in the terminal.
+3. Wait for confirmation of online access. The temporary helper has only the CLI state and vault key. Initial setup and failures leave scheduling suspended. A renewal of an active schedule sets the CronJob annotation `cynexia.net/resume-after-login` while suspending it. A successful login clears that marker and restores the schedule even after a failed attempt. A separate maintenance hold stays in place when there is no marker.
+4. If interrupted, check `kubectl -n ente-export get pods,jobs,cronjob` and remove an abandoned login Pod only after confirming nobody is using it. Repeat `make ente-login` to complete the renewal. For lost state, follow [Ente recovery](homelab.md#ente-export-and-restore) first.
+
+If an unrelated homelab diff would resume Ente, stop before applying. Check the login marker and active writers. A full apply can undo a login or recovery hold.

@@ -9,6 +9,7 @@ kind: Kustomization
 # so cross-namespace services (e.g. jottacloud-backup) work correctly.
 
 resources:
+  - ente-export.yaml
   - sabnzbd.yaml
   - hydra2.yaml
   - sonarr.yaml

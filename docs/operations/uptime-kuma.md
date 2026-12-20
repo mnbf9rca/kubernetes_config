@@ -68,6 +68,12 @@ The Apple and Garmin freshness job stays silent unless both buckets are fresh, a
 Its last successful message's `apple_age_h=` and `garmin_age_h=` identify the ageing source; the pod log separates stale data from a failed query.
 The update watcher stays silent on an unreadable dashboard or API failure. An unknown result cannot establish dependency health.
 
+### Ente export
+
+Create one backup push monitor with its own token and individual Telegram binding. The exporter reports only failures. A failed init blocks Kopia. The backup reports success only after snapshot verification and full maintenance. Check `result=` and `stage=` before reading private logs.
+A kill or failed push can leave silence. Allow 32 hours with zero retries for the daily job, including one hour to start, six to run and one hour of margin. During the manual seed allow the seven-day deadline plus one hour. Recalculate after deadline changes.
+Test failure with an isolated missing-marker Job using only the push Secret and scratch. Confirm recovery with a real successful backup.
+
 ### The Jottacloud request contract
 
 `jottacloud-backup` and `jottacloud-archive` are success-only because their shared image sends a success POST that kuma accepts, but also sends `/fail` and `/log` POSTs that kuma does not route.
