@@ -3,6 +3,7 @@ kind: PersistentVolume
 metadata:
   name: ente-photos
 spec:
+  # PV and PVC capacity is nominal. The 5T ZFS quota on tank/largeappdata/ente-photos enforces the limit.
   capacity: { storage: 2400G }
   accessModes: [ReadWriteMany]
   persistentVolumeReclaimPolicy: Retain
