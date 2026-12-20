@@ -276,7 +276,7 @@ Don't cross them.
 |---|---|
 | `omni-access.md` | **Start here on a new machine.** Bootstrapping omnictl/kubectl/talosctl |
 | `apply-workflow.md` | Secret pipeline, Makefile targets and guards, branch and merge discipline, secret tiers, Talos patches |
-| `homelab.md` | Homelab cluster: platform, workloads, storage, network, DNS, operational gotchas |
+| `homelab.md` | Homelab cluster: platform, workloads, storage, Ente export and restore, network, DNS, operational gotchas |
 | `homelab-health.md` | The `health` namespace: ingest pipeline, InfluxDB bootstrap, backups/restore, Garmin re-auth |
 | `vps.md` | VPS cluster: shape, workloads, Cloudflare tunnel/Access, DB decisions, backups |
 | `monitoring.md` | How failures get noticed: triage, probes, CronJob deadlines, backup gates, push monitors, disclosure rules |

@@ -41,6 +41,11 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: ente-export
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: health
   # PSA baseline (cluster default). Nothing in health uses hostPath/hostNetwork.
   # Controllers float with keel; CronJobs pull floating tags on each run.

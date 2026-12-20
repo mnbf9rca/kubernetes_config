@@ -57,6 +57,7 @@ Verify keel's permissions with a SelfSubjectAccessReview issued with keel's own 
 | Namespace | Purpose | Services |
 |---|---|---|
 | `downloads` | Media management | sonarr, radarr, sabnzbd, hydra2, emby |
+| `ente-export` | Photo archive | Ente export to readable NFS and encrypted Kopia snapshots in B2 |
 | `jottacloud-backup` | Cloud backup | Independent Synced and Archive CronJobs |
 | `cert-manager` | TLS | cert-manager controller |
 | `traefik` | Ingress | Traefik DaemonSet (PSA privileged — hostNetwork) |
@@ -274,6 +275,30 @@ The sqlite-quiesce sidecar pattern from earlier drafts of the plan is **not** us
 
 Until 2026-08 neither restic CronJob reported anywhere and neither had a runtime ceiling, so a hung run would have blocked every following night silently and been discovered at restore time.
 Both now ping healthchecks.io — after the 2026-08-26 migration they are the only jobs in either cluster that still do — and carry `activeDeadlineSeconds` — [monitoring.md](monitoring.md#scheduled-work).
+
+## Ente export and restore
+
+The `ente-export` CronJob starts at 05:15 UTC. Its init container exports the full accessible Photos library, including shared and hidden albums. Its main container mounts the result read-only and backs up the whole tree, including local Trash and sidecars.
+The operator accepts readable photos on the unencrypted pool. Both Jottacloud staging trees contain ciphertext.
+
+Use only `10.10.10.1:/tank/largeappdata/ente-photos` at `/pool`. Leave the older sibling `ente` alone.
+On pve3 check `zfs list -p -o name,avail,used,refer,quota,refquota tank/largeappdata/ente-photos` and `exportfs -v`.
+Require the child export on the storage subnet, UID and GID 1999, mode 0700 and the file `/pool/.ente-export` containing `ente-export`. Never create the marker to work around a failed mount.
+Both quota and refquota are 2,400,000,000,000 bytes. The allowance covers duplicate album memberships and metadata. Leave 10% of usable pool capacity free. Stop before either limit and get approval before raising it.
+Keep `/pool/photos` stable. Ente keys sync state by destination path. Album renames and membership changes follow Ente. Removed copies accumulate in local Trash without automatic pruning.
+
+The private SSD claims separate CLI state from Kopia configuration and cache. Keep the vault key in `op://Homelab/ente-export/ENTE_CLI_VAULT_KEY` separate from the encrypted session and account keys in `/state/vault.json`.
+Pod creation, exec or combined access to state and Secrets can unlock the account. Protect Kopia configuration and encrypted restic restores as credentials because S3 keys can persist even with repository password persistence off.
+On HTTP 401, revocation or session expiry after 365 days of inactivity, use [operator login](apply-workflow.md#ente-login). After state loss restore matching state or sign in afresh and plan an explicit one-time `--adopt` reconnect before writing the existing tree.
+
+### Bootstrap and recovery
+
+1. Suspend the CronJob and check `kubectl -n ente-export get cronjob,jobs,pods,pvc`. Suspension leaves running Jobs alone. Forbid covers scheduled overlap only. Run one writer at a time and keep manual Jobs and login mutually exclusive.
+2. Use the separate private B2 bucket in `Homelab/ente-export`. Initialize Kopia only in a verified empty bucket. Never recreate after a connection error. Check `kopia maintenance info` for owner `backup@ente-export` and `kopia policy show --global` for seven daily, four weekly and six monthly snapshots, zero hourly, annual and latest, and identical snapshots enabled. B2 keeps the latest version and deletes hidden versions after one day.
+3. After login generate a manual Job using `kubectl -n ente-export create job ente-seed --from=cronjob/ente-export --dry-run=client -o json`. Set `.spec.activeDeadlineSeconds` to 604800 before creation. Keep the one-day TTL and set [Kuma timing](uptime-kuma.md#ente-export) before starting. Watch pool headroom, both SSD filesystems, copy counts and throughput. Investigate incomplete counts or unexpected growth before resuming. A retry uses the same state and path.
+4. Require a complete export, manifest, matching fresh snapshot from `backup@ente-export:/pool/photos`, zero errors including ignored errors, successful verification and full maintenance. Use `kopia snapshot list /pool/photos --show-identical` in the backup context to distinguish unchanged runs.
+5. In an isolated helper connect read-only to the same repository, mount the source read-only and restore a nonempty photo and video from the accepted snapshot into private scratch with `kopia snapshot restore <snapshot-id>/<relative-path> <destination>`. Compare both against the originals with `cmp -s`. Keep paths private, disconnect and remove scratch.
+6. Run one ordinary six-hour incremental Job while suspended to prove reconnect and reuse. Confirm the new snapshot and heartbeat. Restore normal monitor timing and enable scheduling only outside the one-hour catch-up window after acceptance.
 
 ## Jottacloud backup and restore
 
