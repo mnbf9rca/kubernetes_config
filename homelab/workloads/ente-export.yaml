@@ -81,6 +81,8 @@ spec:
               image: ghcr.io/mnbf9rca/ente-export:latest
               imagePullPolicy: Always
               args: [export]
+              resources:
+                requests: { cpu: 250m, memory: 512Mi }
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities: { drop: [ALL] }
@@ -97,6 +99,8 @@ spec:
               image: ghcr.io/mnbf9rca/ente-export:latest
               imagePullPolicy: Always
               args: [backup]
+              resources:
+                requests: { cpu: 250m, memory: 512Mi }
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities: { drop: [ALL] }

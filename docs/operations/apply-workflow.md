@@ -622,5 +622,7 @@ For the same reason, **do not share one script between the two clusters** when i
 
 1. Open a private terminal in the deployed checkout. Select `cynexia-homelab`. Run `make ente-login`. Do not record the terminal.
 2. Wait for active jobs to finish. Enter your Ente email address and password at the prompts. Enter any requested email or authenticator code. For a passkey, open the displayed link in your browser, finish sign-in and press Enter in the terminal.
-3. Wait for confirmation of online access. The temporary helper has only the CLI state and vault key. Initial setup and failures leave scheduling suspended. A successful renewal restores the previous schedule.
-4. If interrupted, check `kubectl -n ente-export get pods,jobs,cronjob` and remove an abandoned login Pod only after confirming nobody is using it. Follow [Ente recovery](homelab.md#ente-export-and-restore) before resuming.
+3. Wait for confirmation of online access. The temporary helper has only the CLI state and vault key. Initial setup and failures leave scheduling suspended. A renewal of an active schedule sets the CronJob annotation `cynexia.net/resume-after-login` while suspending it. A successful login clears that marker and restores the schedule even after a failed attempt. A separate maintenance hold stays in place when there is no marker.
+4. If interrupted, check `kubectl -n ente-export get pods,jobs,cronjob` and remove an abandoned login Pod only after confirming nobody is using it. Repeat `make ente-login` to complete the renewal. For lost state, follow [Ente recovery](homelab.md#ente-export-and-restore) first.
+
+If an unrelated homelab diff would resume Ente, stop before applying. Check the login marker and active writers. A full apply can undo a login or recovery hold.

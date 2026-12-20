@@ -64,6 +64,7 @@ ACME_EMAIL=op://Homelab/acme/email
 # carries is a kuma push token — see homelab/workloads/jottacloud-backup.yaml.
 JOTTACLOUD_KUMA_TOKEN=op://Homelab/jottacloud-backup/kuma-push-token
 JOTTACLOUD_ARCHIVE_KUMA_TOKEN=op://Homelab/jottacloud-archive/kuma-push-token
+HEALTHCHECK_UUID=op://Homelab/jottacloud-backup/HEALTHCHECK_UUID
 
 # Ente export
 ENTE_B2_BUCKET=op://Homelab/ente-export/B2_BUCKET
@@ -74,7 +75,6 @@ ENTE_B2_KEY_SECRET=op://Homelab/ente-export/S3_SECRET_KEY
 ENTE_KOPIA_PASSWORD=op://Homelab/ente-export/KOPIA_PASSWORD
 ENTE_CLI_VAULT_KEY=op://Homelab/ente-export/ENTE_CLI_VAULT_KEY
 ENTE_KUMA_TOKEN=op://Homelab/ente-export/kuma-push-token
-HEALTHCHECK_UUID=op://Homelab/jottacloud-backup/HEALTHCHECK_UUID
 
 # health namespace — uptime-kuma push tokens
 HEALTH_KUMA_BACKUP_TOKEN=op://Homelab/health-healthchecks/backup-kuma-push-token

@@ -2,12 +2,18 @@
 # Run through make ente-login in a private terminal. Never log the exec session.
 set -eu
 k() { kubectl --context=cynexia-homelab --namespace=ente-export "$@"; }
-set_schedule_hold() { k patch cronjob ente-export --type=merge -p "{\"spec\":{\"suspend\":$1}}"; }
+patch_schedule() { k patch cronjob ente-export --type=merge -p "$1"; }
 
 job=$(k get cronjob ente-export -o json)
-prior=$(printf '%s' "$job" | jq -r '.spec.suspend')
-case "$prior" in true|false) ;; *) exit 1 ;; esac
-set_schedule_hold true
+# Record the renewal hold atomically. A retry must distinguish a failed renewal
+# from an intentional suspension for bootstrap, maintenance or recovery.
+resume=$(printf '%s' "$job" | jq -r '
+    if .spec.suspend == false then true
+    elif .spec.suspend == true then .metadata.annotations["cynexia.net/resume-after-login"] == "true"
+    else error("Missing schedule state") end')
+if [ "$resume" = true ]; then
+    patch_schedule '{"metadata":{"annotations":{"cynexia.net/resume-after-login":"true"}},"spec":{"suspend":true}}'
+fi
 echo 'Waiting for Ente writers to finish. Leave the schedule suspended if login fails.'
 while :; do
     writers=$(k get jobs,pods -o json)
@@ -47,5 +53,7 @@ if ! k exec ente-login -- sh -c 'ente photos album list --account library --limi
 fi
 cleanup
 trap - EXIT
-if [ "$prior" = false ]; then set_schedule_hold false; fi
+if [ "$resume" = true ]; then
+    patch_schedule '{"metadata":{"annotations":{"cynexia.net/resume-after-login":null}},"spec":{"suspend":false}}'
+fi
 echo 'Ente login and online access verified.'
