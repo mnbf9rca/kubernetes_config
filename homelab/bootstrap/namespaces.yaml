@@ -124,6 +124,11 @@ metadata:
   # its one image floats carrying the full annotation set. Updates arrive on
   # keel's poll and nothing here needs a hand update.
 ---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: local-stt
+---
 # NOTE: cert-manager and local-path-storage namespaces are created by their
 # respective upstream manifests, so they're omitted here (kustomize rejects
 # duplicate resources). keel's namespace IS declared above because
