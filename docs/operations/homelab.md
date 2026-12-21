@@ -91,6 +91,8 @@ Each Service routes only its port on the static LAN IP through `externalIPs`, pr
 There is no Ingress or tunnel route.
 
 Both services use the [Open Home Foundation CPU image](https://github.com/OHF-Voice/wyoming-faster-whisper) with explicit English models.
+Whisper uses small.en with int8 computation and greedy decoding. Parakeet uses the English TDT 0.6B v2 int8 graphs through sherpa-onnx.
+The CPU caps match the inference threads. Four for Whisper and two for Parakeet keep the combined ceiling below eight vCPUs.
 At each pod start the init container checks the model’s main revision on Hugging Face before serving audio.
 It reuses unchanged weights on its own local-path claim.
 Read the snapshot revision in the final path from `kubectl -n local-stt logs deploy/<name> -c model`.
@@ -101,6 +103,8 @@ For a startup failure inspect the model container first.
 TCP readiness checks the Wyoming listener after model loading. It cannot prove recognition quality.
 
 In Home Assistant, add a Wyoming Protocol integration per endpoint.
+Both advertise `faster-whisper` as their program name. Identify them by host and port and label the Parakeet entry.
+Select English (`en`) for recognition. Keep the preferred assistant’s conversation and speech output languages.
 Duplicate the preferred Assist pipeline and change the copy’s speech recognition engine.
 Keep any satellite assignment a separate operator decision.
 

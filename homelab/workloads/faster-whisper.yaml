@@ -81,7 +81,7 @@ spec:
             - --language
             - en
             - --cpu-threads
-            - "3"
+            - "4"
             - --compute-type
             - int8
             - --beam-size
