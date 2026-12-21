@@ -1,0 +1,145 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: faster-whisper
+  namespace: local-stt
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: faster-whisper
+  namespace: local-stt
+  annotations:
+    keel.sh/policy: force
+    keel.sh/match-tag: "true"
+    keel.sh/trigger: poll
+    keel.sh/pollSchedule: "@every 6h"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: faster-whisper
+  template:
+    metadata:
+      labels:
+        app: faster-whisper
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Only the downloader needs the Hub. It finishes before Wyoming listens.
+      initContainers:
+        - name: model
+          image: rhasspy/wyoming-whisper:latest
+          imagePullPolicy: Always
+          command: [/usr/src/.venv/bin/hf, download]
+          args:
+            - Systran/faster-whisper-small.en
+            - --cache-dir
+            - /data
+          env:
+            - name: HF_HUB_DISABLE_TELEMETRY
+              value: "1"
+            - name: HF_HUB_DISABLE_XET
+              value: "1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: model
+              mountPath: /data
+      containers:
+        - name: wyoming
+          image: rhasspy/wyoming-whisper:latest
+          imagePullPolicy: Always
+          args:
+            - --stt-library
+            - faster-whisper
+            - --model
+            - Systran/faster-whisper-small.en
+            - --language
+            - en
+            - --cpu-threads
+            - "4"
+            - --compute-type
+            - int8
+            - --beam-size
+            - "1"
+            - --local-files-only
+            # Upstream logs transcripts at INFO. Keep only the severity.
+            - --log-format
+            - "%(levelname)s"
+          env:
+            - name: HF_HUB_OFFLINE
+              value: "1"
+            - name: HF_HUB_DISABLE_TELEMETRY
+              value: "1"
+          ports:
+            - name: wyoming
+              containerPort: 10300
+          startupProbe:
+            tcpSocket:
+              port: wyoming
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket:
+              port: wyoming
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: model
+              mountPath: /data
+      volumes:
+        - name: model
+          persistentVolumeClaim:
+            claimName: faster-whisper
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: faster-whisper
+  namespace: local-stt
+spec:
+  # nftables NodePorts use the storage NIC. Route only the static LAN address.
+  externalIPs: ["10.100.0.100"]
+  selector:
+    app: faster-whisper
+  ports:
+    - name: wyoming
+      port: 30300
+      targetPort: wyoming

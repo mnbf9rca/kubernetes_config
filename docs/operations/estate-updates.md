@@ -175,6 +175,8 @@ Resolve that difference before starting another upgrade.
 
 ## Upgrading Talos and Kubernetes through Omni
 
+Before upgrading homelab kube-proxy, verify the target release still routes `externalIPs` for [Wyoming speech servers](homelab.md#wyoming-speech-servers).
+
 Read Omni's permitted upgrade targets before planning an upgrade:
 
 ```bash

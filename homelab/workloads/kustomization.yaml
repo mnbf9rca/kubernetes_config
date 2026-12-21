@@ -23,6 +23,8 @@ resources:
   - homepage.yaml
   - netalertx.yaml
   - netdisco.yaml
+  - faster-whisper.yaml
+  - parakeet.yaml
 
 configMapGenerator:
   - name: netalertx-bootstrap
