@@ -149,6 +149,16 @@ Pass handovers as file paths under `.superpowers/sdd/<plan>/`, never pasted outp
 Run every step your credentials and tools allow, including restore drills with the job key; ask the operator only for private-vault access, browser sign-in or publication approval not already granted by a standing ruling.
 On 2026-09-29, a chief of staff was asked to "get subagent or codex to review" an upgrade; it dispatched two generic Claude subagents and read the cluster inventories itself without opening this document.
 
+**Fit the worker and its model to the job, and name the model in every dispatch** (operator ruling, 2026-12-21).
+Split a task by what each part needs.
+Give a local subagent only the part that needs a tool held by this session alone, such as the chief of staff's Home Assistant connector.
+Send parts any seat can do, such as reading public documentation or a vendor's release notes, to the builder or another existing seat.
+On the day of the ruling, a wake-word investigation gave one local subagent both the Home Assistant reads and the firmware's public documentation; the documentation reading could have gone to the builder.
+Use the least expensive model that will do the work well, and keep the most capable model for work that needs it, such as the reviewer seat.
+A subagent started without a model named inherits the session's model, which is often the most expensive one, so the dispatcher names the model explicitly every time.
+The same day, routine Home Assistant configuration audits and edits through the MCP connector ran on the session's top-tier model by default when Opus would have done; the operator ruled Opus for that work.
+Changing model means starting a fresh subagent, which loses the earlier one's context, so switch at a natural break in the work, such as when research has produced an answer.
+
 **The three seats scale down for documentation-only work.**
 A change that touches only Markdown, or a test or script copy that no running job executes, takes the light path: the builder edits the files in a worktree, installs any VM copy, and opens the pull request; the chief of staff reads the diff and the checks, then merges once review and checks pass.
 No written brief, no reviewer round, no report, and no scope question over a sentence.
@@ -258,10 +268,10 @@ For a count, version, UI setting, rollout result or ticket state, give the comma
 Keep a repository-defined limit when its rationale matters and point to the setting that enforces it.
 
 **Operator ruling, 2026-12-19. An agent owns its live profile.**
-Document the operator’s authority, expected interactions, managed infrastructure and recovery boundaries.
+Document the operator's authority, expected interactions, managed infrastructure and recovery boundaries.
 For agent-owned scripts, plugins, skills, persona, jobs, memory and configuration, consult the profile on the Hermes VM at `~/.hermes/profiles/<profile>/` or `~/.hermes/` for the default.
 The operator maintains host infrastructure, the reviewer image, all four plugins and the shared reader skill baseline in `hermes-vm/`.
-The plugins are Hal’s daily tools and email adapter, the reader broker and the reviewer tooling request.
+The plugins are Hal's daily tools and email adapter, the reader broker and the reviewer tooling request.
 Treat copies of agent-owned material, including persona excerpts, as dated snapshots for review or recovery.
 Use `git log -1 --format=%cs -- <path>` for the repository revision date and the capture record for the observation date.
 A commit date alone cannot prove when a live file was copied.
