@@ -29,8 +29,8 @@ RUN UV_PROJECT_ENVIRONMENT=/opt/hermes-reviewer/venv UV_PYTHON_DOWNLOADS=never u
 COPY semgrep-rules.yml /opt/hermes-reviewer/rules/semgrep-rules.yml
 COPY ruff.toml yamllint.yml test-tools.sh /opt/hermes-reviewer/
 
-ARG CODEQL_VERSION=codeql-bundle-v2.27.6
-ARG CODEQL_SHA256=89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d
+ARG CODEQL_VERSION=codeql-bundle-v2.27.7
+ARG CODEQL_SHA256=3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60
 RUN set -eu; \
     curl -fsSL "https://github.com/github/codeql-action/releases/download/${CODEQL_VERSION}/codeql-bundle-linux64.tar.gz" -o /tmp/codeql.tar.gz; \
     printf '%s  %s\n' "$CODEQL_SHA256" /tmp/codeql.tar.gz | sha256sum -c -; \
