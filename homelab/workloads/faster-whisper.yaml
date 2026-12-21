@@ -50,10 +50,6 @@ spec:
             - Systran/faster-whisper-small.en
             - --cache-dir
             - /data
-            - --include
-            - model.bin
-            - "*.json"
-            - vocabulary.txt
           env:
             - name: HF_HUB_DISABLE_TELEMETRY
               value: "1"
