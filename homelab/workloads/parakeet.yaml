@@ -131,11 +131,11 @@ metadata:
   name: parakeet
   namespace: local-stt
 spec:
-  type: NodePort
+  # nftables NodePorts use the storage NIC. Route only the static LAN address.
+  externalIPs: ["10.100.0.100"]
   selector:
     app: parakeet
   ports:
     - name: wyoming
-      port: 10300
+      port: 30301
       targetPort: wyoming
-      nodePort: 30301

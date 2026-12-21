@@ -82,13 +82,18 @@ tinyproxy was on that list until September 2, 2026, when it returned in its own 
 
 ### Wyoming speech servers
 
-Use the [LAN address](#node-network) with TCP NodePort 30300 for [faster-whisper](../../homelab/workloads/faster-whisper.yaml) or 30301 for [Parakeet](../../homelab/workloads/parakeet.yaml).
+Use the [LAN address](#node-network) with TCP port 30300 for [faster-whisper](../../homelab/workloads/faster-whisper.yaml) or 30301 for [Parakeet](../../homelab/workloads/parakeet.yaml).
 Wyoming carries unencrypted audio without authentication.
-NodePorts can also listen on other routed node interfaces. Restrict access to trusted networks and never forward these ports publicly.
+Restrict access to trusted networks and never forward these ports publicly.
+The nftables proxy defaults NodePorts to the primary address, which is the storage NIC here.
+Each Service routes only its port on the static LAN IP through `externalIPs`, preserving baseline pod security.
+[This field is deprecated](https://kubernetes.io/blog/2026/05/14/kubernetes-v1-36-deprecation-and-removal-of-service-externalips/). Verify support before upgrading kube-proxy and migrate before it stops routing these ports.
 There is no Ingress or tunnel route.
 
 Both services use the [Open Home Foundation CPU image](https://github.com/OHF-Voice/wyoming-faster-whisper) with explicit English models.
-The init container fetches weights to its own local-path claim before the server accepts audio.
+At each pod start the init container checks the model’s main revision on Hugging Face before serving audio.
+It reuses unchanged weights on its own local-path claim.
+Read the snapshot revision in the final path from `kubectl -n local-stt logs deploy/<name> -c model`.
 The server uses only the cached model, disables Hub access and omits transcript text from normal logs.
 Flannel does not enforce egress policies here. Recheck upstream networking when changing the server.
 Use `kubectl -n local-stt get pods,svc,pvc` for endpoints and readiness.

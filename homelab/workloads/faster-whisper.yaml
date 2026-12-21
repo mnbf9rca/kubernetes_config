@@ -135,11 +135,11 @@ metadata:
   name: faster-whisper
   namespace: local-stt
 spec:
-  type: NodePort
+  # nftables NodePorts use the storage NIC. Route only the static LAN address.
+  externalIPs: ["10.100.0.100"]
   selector:
     app: faster-whisper
   ports:
     - name: wyoming
-      port: 10300
+      port: 30300
       targetPort: wyoming
-      nodePort: 30300
