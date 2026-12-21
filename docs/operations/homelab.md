@@ -255,7 +255,7 @@ Spoolman stores `spoolman.db` on `spoolman-data`, FilaBridge stores `filabridge.
 ## Storage and NFS
 
 `10.10.10.1` is pve3's `vmbr100` address; pve3 owns the `tank` zpool and exports its folders over NFS as static PV/PVCs.
-`fs.cynexia.net` resolves to the separate Proxmox host `fs` at `10.100.0.8`, which has no `tank` zpool.
+`fs.cynexia.net` resolves to the second Proxmox host `fs` at `10.100.0.8`, which has no zpool but powers the pool's drives: read [Proxmox hosts and pool drive power](#proxmox-hosts-and-pool-drive-power) before shutting down either host.
 
 | Address | Typical paths |
 |---|---|
@@ -275,6 +275,32 @@ The sqlite-quiesce sidecar pattern from earlier drafts of the plan is **not** us
 
 Until 2026-08 neither restic CronJob reported anywhere and neither had a runtime ceiling, so a hung run would have blocked every following night silently and been discovered at restore time.
 Both now ping healthchecks.io — after the 2026-08-26 migration they are the only jobs in either cluster that still do — and carry `activeDeadlineSeconds` — [monitoring.md](monitoring.md#scheduled-work).
+
+### Proxmox hosts and pool drive power
+
+Two hosts form one Proxmox cluster.
+
+| Host | Hardware | Role |
+|---|---|---|
+| `pve3.cynexia.net` | Dell OptiPlex 7080 Micro, Intel Core i5-10500T | Runs every virtual machine and owns the ZFS pool `tank` |
+| `fs.cynexia.net` | HP ProLiant MicroServer Gen8, Intel Xeon E3-1260L, 16 GB RAM, no AVX2 | Runs no virtual machines and has no pool |
+
+The pool's three drives sit in the HP MicroServer's drive bays.
+Their data cables run to a 4-port SATA adapter (ASM1064) in the Dell, so only pve3 sees them.
+The bays take their power from the HP's power supply, which runs only while the HP's motherboard is switched on.
+That power dependency is the operator's understanding of the wiring, stated 2026-12-21; nobody has yet confirmed it with the case open.
+
+**Hazard: if the HP shuts down or loses power while pve3 is running, pve3 loses all three pool drives at once, and the pool stops until they return.**
+Every NFS-backed workload stops with it.
+
+- **Shutting down:** shut down pve3 first and the HP second.
+- **Powering on:** power on the HP first and pve3 second.
+- **Swapping a drive:** the bays are not hot-plug, so shut down both machines first.
+
+Look up live state instead of trusting a recorded value:
+
+- Pool and drive state: `ssh root@pve3.cynexia.net zpool status tank`
+- Proxmox cluster membership: `ssh root@pve3.cynexia.net pvecm nodes`
 
 ## Ente export and restore
 
