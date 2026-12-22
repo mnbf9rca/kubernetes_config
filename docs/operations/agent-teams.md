@@ -300,6 +300,32 @@ The exception is **files that ship to a machine and are read with `cat` or `less
 No Markdown file is in that set.
 GitHub pull request bodies and comments are the other exception: one line per paragraph there, because GitHub renders a hard line break as a break.
 
+## Rulings for the Home Assistant voice assistant
+
+Operator rulings from the work that replaced the family's Alexa devices with reflashed Echo speakers (TECHO5 firmware, Home Assistant Assist, Claude as the conversation agent), December 2026.
+The goal behind all of them is family acceptance: the speakers should behave as the family expects Alexa to behave.
+
+- **Saving Claude's conversation settings in Home Assistant needs no approval and no question** (2026-12-22).
+  The save sends the home's coordinates to Anthropic again; the integration exists to be used, so do not raise it.
+- **Use prior art before building.**
+  Check what TECHO5, competing projects and forums already provide.
+  Where a TECHO5 automation clashes with one of ours, take the useful parts of theirs into ours.
+- **Phrasings that a family member treats as the same request must behave the same.**
+- **A workaround for one faulty device stays on that device.**
+- **Fix the cause, in general form, and keep it simple.**
+  Do not build a fix for one phrase or one symptom, and do not over-fit to one failure.
+- **"Lights" means the room's main lights only, and toggles them.**
+  Voice commands leave the bedside lights alone.
+  The kitchen under-cabinet light and the dining room cupboard lights count as main lights.
+- **Drop In connects automatically only in shared rooms.**
+  A bedroom rings and waits for someone in that room to answer; nothing may open a bedroom microphone unanswered.
+- **Voice recordings stay in the house.**
+  The builder may listen to clips to settle a disputed transcript.
+  Commit no recording or transcript to this repository.
+- **A test that makes the speakers sound needs the operator's word first.**
+- **When Codex's own approval check blocks a step, tell the operator.**
+  The operator then instructs Codex directly; do not work around the block.
+
 ## Herdr commands
 
 Run these commands from a Herdr-managed pane, where `HERDR_ENV=1`.
