@@ -745,7 +745,17 @@ kubectl patch pv <name> --type=json -p='[{"op":"remove","path":"/spec/claimRef"}
 **A pod is rejected with a PodSecurity violation.**
 The cluster enforces PSA `baseline`. hostPath / hostNetwork workloads need their namespace elevated to `privileged` through labels in `homelab/bootstrap/namespaces.yaml` (as `traefik` and `backup` already are).
 
-**SABnzbd denies external access and names `X-Forwarded-For`.**
+**Open SABnzbd settings when the ingress refuses access.**
+Forward a local port directly to the pod to avoid the blocked hostname and forwarded headers.
+
+```bash
+kubectl --context cynexia-homelab -n downloads port-forward deployment/sabnzbd 8080:8080
+```
+
+Open [Config → Special](http://localhost:8080/config/special) and follow the matching instructions below.
+Stop the port forward with Ctrl+C after saving.
+
+**SABnzbd reports “X-Forwarded-For received while verify_xff_header is off”.**
 [The proxy check](https://github.com/sabnzbd/sabnzbd/releases/tag/5.2.0) rejects forwarded requests when verification is off or the sending proxy is untrusted.
 This affects the browser and every download client that uses the same ingress.
 
@@ -756,7 +766,6 @@ Recheck it after a node rebuild, a network change or a move to another node.
 2. In **Config → Special**, set `xff_trusted_hosts` to that single verified IPv4 address and enable `verify_xff_header` in the same save.
 SABnzbd also matches the IPv4-mapped IPv6 form shown in the error.
 Both settings persist in `/config/sabnzbd.ini` on the configuration volume.
-If the page is inaccessible, stop the idle SABnzbd service before editing both lines together, then start it again.
 The configuration API silently skips these protected settings.
 3. After replacing the pod, confirm both settings and load the page through the ingress.
 Repeat with `curl -fsSL -H 'X-Forwarded-For: 203.0.113.1' https://sab.cynexia.net/ -o /dev/null`.
@@ -771,7 +780,8 @@ Private sources already count as local by default, but a trusted sender can stil
 Leave external access and local ranges unchanged.
 
 **SABnzbd reports “Hostname verification failed”.**
-Add the ingress hostname to `host_whitelist` in **Config → Special** and preserve the existing names.
+Use the local port forward above to open **Config → Special**.
+Add the ingress hostname to `host_whitelist` and preserve the existing names.
 This check is independent of forwarded addresses.
 
 **Linuxserver (Alpine-based) containers can't resolve DNS.**
