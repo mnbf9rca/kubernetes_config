@@ -4,7 +4,7 @@ RUN apk add --no-cache ca-certificates curl jq
 FROM base AS download
 WORKDIR /tmp
 COPY verify.sh .
-ARG ENTE_VERSION=0.4.9
+ARG ENTE_VERSION=0.4.10
 RUN set -eu; \
     tag="ente-cli-v${ENTE_VERSION}"; file="$tag-linux-amd64.tar.gz"; \
     url="https://github.com/ente-io/ente/releases/download/$tag"; \
