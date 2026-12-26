@@ -57,7 +57,7 @@ spec:
               # shell at all. alpine/k8s:1.36.0 matches the cluster's server version
               # (v1.36.0) exactly and was verified in-cluster to have kubectl v1.36.0,
               # sh, wget, curl, awk, xargs, date — everything this script needs.
-              image: alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              image: alpine/k8s:1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9
               # The script is homelab/health/scripts/influx-backup.sh, mounted at
               # /scripts by the configMapGenerator in this directory's
               # kustomization.yaml. It exec-s two further scripts into the influxdb
