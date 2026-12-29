@@ -143,6 +143,7 @@ spec:
             # config on 2026-04-14 (non-Coolify-specific ones only).
             - { name: PLAYWRIGHT_DRIVER_URL, value: "ws://sockpuppetbrowser.vps.svc.cluster.local:3000" }
             - { name: BASE_URL, value: "https://watch.cynexia.com" }
+            - { name: ALLOW_IANA_PRIVATE_HOSTS, value: "homelab-proxy.vps.svc.cluster.local" }
             - { name: FETCH_WORKERS, value: "4" }
             - { name: MINIMUM_SECONDS_RECHECK_TIME, value: "3" }
             - { name: HIDE_REFERER, value: "true" }
