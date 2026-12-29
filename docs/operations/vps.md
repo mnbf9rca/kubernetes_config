@@ -337,11 +337,16 @@ Several watched sites answer a fetch from Hetzner's address ranges with 403, so 
 The chain is: changedetection — or chrome inside `sockpuppetbrowser`, for a Playwright watch — dials the `homelab-proxy` Service on port 8888; that pod runs `cloudflared access tcp`, which presents a Cloudflare Access service token and reaches `proxy.cynexia.com` on the homelab tunnel (connector in `cloudflared`); the tunnel's connector dials tinyproxy in the homelab `proxy` namespace, which opens the outbound connection over the home connection's default route.
 For an HTTPS watch the TLS session is end to end between changedetection and the target site, so no hop in the chain sees plaintext.
 
-Assign the proxy per watch, in changedetection's own proxy settings, as an entry named `homelab`:
+Assign the Homelab proxy per watch in changedetection settings.
+Use this service address.
 
 ```
 http://homelab-proxy.vps.svc.cluster.local:8888
 ```
+
+Changedetection rejects private proxy addresses by default.
+The Deployment sets `ALLOW_IANA_PRIVATE_HOSTS` to the exact service hostname above.
+The exception also applies to watch and notification targets on that host, so keep it to that one name.
 
 Do **not** set `HTTP_PROXY`/`HTTPS_PROXY` on changedetection.
 An environment proxy routes every fetch through the cross-cluster chain, including the fetches that already work directly, which is slower and has more ways to fail.
@@ -349,12 +354,21 @@ An environment proxy routes every fetch through the cross-cluster chain, includi
 A watch with the proxy assigned **errors** when any pod in the chain is down; it does not fall back to direct egress.
 Unproxied watches are unaffected, so proxied-only failures point at the chain rather than at the internet.
 Recovery is `kubectl rollout restart` on the pod the error points at: `deploy/homelab-proxy` in `vps`, `deploy/cloudflared` in the homelab's `cloudflared` namespace, or `deploy/tinyproxy` in the homelab's `proxy` namespace.
-Every proxied watch failing at once, with unproxied ones fine, is the Access service token instead — read the `homelab-proxy` pod log, which records the refusal on every dial.
+If all proxied watches fail, check the watch errors for a private address refusal first.
+Check the `homelab-proxy` pod log for Access service token refusals if requests reach the proxy.
 
 The Access application is the whole gate, and it fails open: tinyproxy authenticates nobody, so a deleted or disabled application publishes an open HTTP proxy egressing from the home address rather than closing the path.
 The `homelab-proxy` uptime-kuma monitor exists to detect exactly that — see [uptime-kuma.md](uptime-kuma.md#the-cloudflare-access-trap).
 
 Stale proxy references hide in `/datastore`, inside both the watch entries and `changedetection.json`, and a URL-grep misses them because the compose-era proxy URL was a sibling container name rather than a hostname.
+
+### Changedetection email notifications
+
+Changedetection treats any Apprise warning as a delivery failure and can retry mail the server already accepted.
+Check the attempt log in Notifications → Activity for `Sent Email` before replaying a failure.
+The deprecated `name` parameter causes this warning.
+Use a single URL-encoded `from=Name <address>` field for the sender.
+Keep notification URLs private because they contain credentials.
 
 ## Database shape
 
