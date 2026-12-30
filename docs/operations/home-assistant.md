@@ -28,8 +28,12 @@ The goal behind all of them is family acceptance: the speakers should behave as 
 - **A scheduled capture of voice invocations runs under `/data/voice-set` on the Home Assistant machine because Home Assistant purges run details.**
   The script deliberately stays out of this repository.
   Read `/data/voice-set/index.py` for what it records, when it runs and how to query it.
-- **Voice recordings stay in the house.**
-  The builder may listen to clips to settle a disputed transcript.
+- **A temperature question means the outdoor temperature unless it names a room or device** (2026-12-30).
+- **Timer names only remind the family what each timer is for** (2026-12-30).
+  The same request can produce different names.
+- **Listen to the recordings before drawing conclusions about what the family said** (2026-12-30).
+  Measurements help select clips. Listen for wake word fragments, clipped starts and missed requests.
+  The builder may send recordings to [its own hosted model](agent-teams.md#model-access) for this work. Keep recordings in the house otherwise.
   Commit no recording or transcript to this repository.
 - **A test that makes the speakers sound needs the operator's word first.**
 - **When Codex's own approval check blocks a step, tell the operator.**
