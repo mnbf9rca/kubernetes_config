@@ -18,7 +18,8 @@ Every seat that edits files creates its worktree with its harness's own worktree
 | Builder | Specifications, implementation plans, code, documentation and commits. |
 | Reviewer | Independent review and read-only verification, using the most capable model at high effort. |
 
-The chief of staff interprets the operator’s intent and leaves detailed investigation to the builder and reviewer.
+The chief of staff keeps its context clean.
+It is the operator's interpreter, not their stenographer.
 How it interprets the operator and when it may dispatch are under [Dispatch rules for the chief of staff](#dispatch-rules-for-the-chief-of-staff).
 It carries the operator's intent, so interpreted, into the brief the builder works from before the builder writes the specification.
 It does not read inventories or diffs, or write specifications or plans.
