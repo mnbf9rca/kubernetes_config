@@ -18,8 +18,7 @@ Every seat that edits files creates its worktree with its harness's own worktree
 | Builder | Specifications, implementation plans, code, documentation and commits. |
 | Reviewer | Independent review and read-only verification, using the most capable model at high effort. |
 
-The chief of staff keeps its context clean.
-It is the operator's interpreter, not their stenographer.
+The chief of staff interprets the operator’s intent and leaves detailed investigation to the builder and reviewer.
 How it interprets the operator and when it may dispatch are under [Dispatch rules for the chief of staff](#dispatch-rules-for-the-chief-of-staff).
 It carries the operator's intent, so interpreted, into the brief the builder works from before the builder writes the specification.
 It does not read inventories or diffs, or write specifications or plans.
@@ -252,6 +251,13 @@ Operator ruling, 2026-11-11. Hal owns its profile. An explicit reply authorizes 
 The operator also authorizes automatic updates on the standing allowlist when every condition on the entry is met.
 See [the reply contract](hal-daily-check.md).
 
+## Model access
+
+**An agent may send the data it needs for its work to its own model, including a hosted model** (operator ruling, 2026-12-30).
+No separate approval is needed unless a house rule says otherwise.
+Explicit prohibitions still apply, including the [rules for secrets](apply-workflow.md#this-repo-is-public).
+This permission covers only the agent’s own model.
+
 ## Publication to third parties
 
 **Nothing ships in the operator's name without explicit approval.**
@@ -318,7 +324,7 @@ Replace the example absolute paths with the current plan directory.
 | `herdr pane run <pane-id> "<answer>"` | Send answer text and Enter to an inspected question dialog. |
 
 Use `pane run` for a question dialog only when the operator has supplied or authorized the answer.
-The pane command sends raw terminal input; it does not validate the question or the answer.
+The pane command sends raw terminal input without validating the question or answer.
 `herdr agent prompt` refuses an agent waiting at a question or approval dialog with `agent_blocked`.
 A selection dialog may need `herdr agent send-keys <pane-id-or-name> <key>` instead of text.
 Use `agent prompt` for normal handovers.
