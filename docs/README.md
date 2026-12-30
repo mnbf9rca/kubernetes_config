@@ -21,6 +21,7 @@ Everything cluster-specific or procedural lives here, together with the reasons 
 | [operations/hal-daily-check.md](operations/hal-daily-check.md) | House-check contract, reply authority, triage and recovery |
 | [operations/safer-web-reader.md](operations/safer-web-reader.md) | Quarantine boundary, task contract and verification procedure |
 | [operations/github-mirror.md](operations/github-mirror.md) | GitHub mirrors and JSON exports, B2 key separation, heartbeat verdicts, initialization, restore, cutover and unhide runbooks |
+| [operations/home-assistant.md](operations/home-assistant.md) | Agent access, voice assistant rulings and the scheduled capture |
 | [operations/ha-databricks-export.md](operations/ha-databricks-export.md) | One-off sensor-history export to a Databricks raw volume: privacy exclusions, date-range reruns, verification and deletion |
 | [operations/agent-teams.md](operations/agent-teams.md) | **Read before dispatching any agent or subagent.** Agent-team roles, dispatch rules, worktrees, loop limits, escalation, access, design and scope rules, messages to the operator, documentation rules and Herdr commands |
 | [operations/adsb-pi.md](operations/adsb-pi.md) | The ADS-B feeder Pi, outside both clusters: what runs on it, the feeder identity files, backup, the rebuild runbook and the heartbeat wiring |
