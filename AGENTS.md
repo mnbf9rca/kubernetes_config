@@ -113,6 +113,7 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
 
 ### Agents and the operator
 
+- Agents may send recordings or code they need to their own hosted models unless explicitly prohibited. Never send secrets.
 - **Agent work happens in an isolated git worktree, never in the main checkout** (operator ruling, 2026-08-27).
   **Create the worktree with your harness's own worktree tool, and never with a hand-run `git worktree add`** (operator ruling, 2026-11-15).
   The only two permitted places are `.claude/worktrees/<name>` (Claude Code's `EnterWorktree`) and `~/.codex/worktrees/` (Codex): never `/tmp`, a scratch directory, a sibling of the checkout or any other path.
