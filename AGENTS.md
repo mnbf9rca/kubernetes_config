@@ -161,7 +161,6 @@ Keep it under 30,000 bytes: Codex loads only the first 32,768, so the most safet
   When you edit a document, run a prose-quality pass over all of it, and pass that instruction on to any subagent you give documentation work.
 - **2026-12-19 operator ruling.** Document design, decisions, procedures and hazards. Give the lookup instead of live values.
 - **2026-12-19 operator ruling.** Agents own their live profiles. Document operator rulings, contracts and infrastructure. Treat agent-owned copies here as dated snapshots. See [ownership boundaries](docs/operations/agent-teams.md#documentation-rules).
-  See [documentation rules](docs/operations/agent-teams.md#documentation-rules).
 
 ## Clusters at a glance
 
@@ -287,6 +286,7 @@ Don't cross them.
 | `hal-daily-check.md` | Hal's 09:00 house check |
 | `safer-web-reader.md` | The quarantined web-reader profile and its broker |
 | `github-mirror.md` | GitHub mirrors and JSON exports, restore and cutover runbooks |
+| `home-assistant.md` | Agent access, voice rulings and capture |
 | `ha-databricks-export.md` | One-off sensor-history export to Databricks |
 | `agent-teams.md` | **Read before dispatching any agent or subagent.** Seats, dispatch, worktrees, loop limits, escalation, design rules, operator messages, Herdr commands |
 | `adsb-pi.md` | The ADS-B feeder Pi |
