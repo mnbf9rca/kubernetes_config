@@ -319,6 +319,9 @@ The goal behind all of them is family acceptance: the speakers should behave as 
   The kitchen under-cabinet light and the dining room cupboard lights count as main lights.
 - **Drop In connects automatically only in shared rooms.**
   A bedroom rings and waits for someone in that room to answer; nothing may open a bedroom microphone unanswered.
+- **A scheduled capture of voice invocations runs under `/data/voice-set` on the Home Assistant machine because Home Assistant purges run details.**
+  The script deliberately stays out of this repository.
+  Read `/data/voice-set/index.py` for what it records, when it runs and how to query it.
 - **Voice recordings stay in the house.**
   The builder may listen to clips to settle a disputed transcript.
   Commit no recording or transcript to this repository.
